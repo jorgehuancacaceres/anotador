@@ -12,7 +12,7 @@
 
   const E = (A.E = {
     doc: null, pdf: null, bytes: null, zoom: 1, views: [], byId: new Map(),
-    undo: [], redo: [], sel: null, clip: null, ptr: null, cur: 0, penSeen: false, saveTimer: null, thumbTimers: {}
+    undo: [], redo: [], sel: null, clip: null, ptr: null, cur: 0, penSeen: (function () { try { return localStorage.getItem('anotador.penSeen') === '1'; } catch (e) { return false; } })(), saveTimer: null, thumbTimers: {}
   });
 
   /* ================= abrir / cerrar ================= */
@@ -283,7 +283,7 @@
   }
 
   function onDown(e) {
-    if (e.pointerType === 'pen' && !E.penSeen) { E.penSeen = true; updateTouchMode(); }
+    if (e.pointerType === 'pen' && !E.penSeen) { E.penSeen = true; try { localStorage.setItem('anotador.penSeen', '1'); } catch (er) { /* nada */ } updateTouchMode(); }
     if (e.pointerType === 'touch' && !fingerDraws()) return;
     if (e.pointerType === 'pen' && !(e.buttons & 33) && !(e.pressure > 0)) return; // botón presionado sin tocar la pantalla
     if (e.pointerType === 'mouse' && e.button !== 0) return;
@@ -1183,6 +1183,40 @@
       if (Math.abs(z - E.zoom) / E.zoom > 0.01) setZoom(z, mx, my);
     }, { passive: false });
     const end = (e) => { E.touches = e.touches.length; if (e.touches.length < 2) g = null; };
+
+    /* Desplazamiento con un dedo hecho a mano. No se usa touch-action del navegador porque en Android
+       Chrome también lo aplica al lápiz: el S Pen terminaría moviendo la hoja en vez de escribir. */
+    let pan = null, inertia = 0;
+    const stopInertia = () => { if (inertia) { cancelAnimationFrame(inertia); inertia = 0; } };
+    vp.addEventListener('pointerdown', (e) => {
+      stopInertia();
+      if (e.pointerType !== 'touch' || fingerDraws() || E.touches >= 2) return;
+      pan = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), vx: 0, vy: 0 };
+      try { vp.setPointerCapture(e.pointerId); } catch (er) { /* nada */ }
+    });
+    vp.addEventListener('pointermove', (e) => {
+      if (!pan || pan.id !== e.pointerId) return;
+      if (g || E.touches >= 2) { pan = null; return; }
+      const now = performance.now(), dt = Math.max(1, now - pan.t);
+      const dx = e.clientX - pan.x, dy = e.clientY - pan.y;
+      vp.scrollLeft -= dx; vp.scrollTop -= dy;
+      pan.vx = 0.8 * (dx / dt) + 0.2 * pan.vx; pan.vy = 0.8 * (dy / dt) + 0.2 * pan.vy;
+      pan.x = e.clientX; pan.y = e.clientY; pan.t = now;
+    });
+    const panEnd = (e) => {
+      if (!pan || pan.id !== e.pointerId) return;
+      let vx = pan.vx, vy = pan.vy, last = performance.now();
+      pan = null;
+      if (e.type === 'pointercancel' || Math.hypot(vx, vy) < 0.15) return;
+      const step = (now) => {
+        const dt = Math.min(40, now - last); last = now;
+        vp.scrollLeft -= vx * dt; vp.scrollTop -= vy * dt;
+        const k = Math.pow(0.995, dt); vx *= k; vy *= k;
+        inertia = Math.hypot(vx, vy) > 0.02 ? requestAnimationFrame(step) : 0;
+      };
+      inertia = requestAnimationFrame(step);
+    };
+    vp.addEventListener('pointerup', panEnd); vp.addEventListener('pointercancel', panEnd);
     vp.addEventListener('touchend', end); vp.addEventListener('touchcancel', end);
     vp.addEventListener('wheel', (e) => {
       if (!e.ctrlKey) return;
