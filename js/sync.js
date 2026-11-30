@@ -1,8 +1,8 @@
 /* Anotador — sincronización con Google Drive.
-   Cada equipo trabaja con su copia local (IndexedDB) y la sincroniza con una carpeta «Anotador» del Drive del usuario:
+   Cada equipo trabaja con su copia local (IndexedDB) y la sincroniza con una carpeta «Smart Notes» del Drive del usuario:
      «Nombre.pdf»                    el PDF original (no cambia)
      «Nombre · anotaciones.json»     páginas, anotaciones, carpeta, miniatura
-     «Anotador · biblioteca.json»    carpetas y diseños de página propios
+     «Smart Notes · biblioteca.json»    carpetas y diseños de página propios
    Solo se usa el permiso drive.file: la app ve únicamente los archivos que ella misma creó. */
 (function (A) {
   'use strict';
@@ -100,16 +100,22 @@
   const openId = () => (A.view === 'editor' && A.E && A.E.doc ? A.E.doc.id : null);
 
   /* ================= carpeta raíz ================= */
+  // La app se llama ahora Smart Notes; la carpeta y la biblioteca se reconocen por appProperties, así que renombrarlas es seguro.
+  const ROOT_NAME = 'Smart Notes', LIB_NAME = 'Smart Notes · biblioteca.json';
+  async function renameRoot(f) {
+    if (f && f.name && f.name !== ROOT_NAME) { try { await api('PATCH', API + '/' + f.id + '?fields=id', { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: ROOT_NAME }) }); } catch (e) { /* no es grave */ } }
+  }
   async function rootFolder() {
     const key = acctKey('driveRoot');
     const cached = await A.store.getMeta(key, null);
     if (cached) {
-      try { const f = await api('GET', API + '/' + cached + '?fields=id,trashed'); if (!f.trashed) return cached; } catch (e) { if (!(e.status === 404)) throw e; }
+      try { const f = await api('GET', API + '/' + cached + '?fields=id,name,trashed'); if (!f.trashed) { await renameRoot(f); return cached; } } catch (e) { if (!(e.status === 404)) throw e; }
     }
     const found = await listAll("mimeType='application/vnd.google-apps.folder' and appProperties has { key='anotadorRoot' and value='1' } and trashed=false");
     let id = found.length ? found[0].id : null;
+    if (id) await renameRoot(found[0]);
     if (!id) {
-      const f = await api('POST', API + '?fields=id', { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Anotador', mimeType: 'application/vnd.google-apps.folder', appProperties: { anotadorRoot: '1' } }) });
+      const f = await api('POST', API + '?fields=id', { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: ROOT_NAME, mimeType: 'application/vnd.google-apps.folder', appProperties: { anotadorRoot: '1' } }) });
       id = f.id;
     }
     await A.store.setMeta(key, id);
@@ -243,6 +249,7 @@
     const tpls = await A.store.getMeta('customTemplates', []);
     const lDel = await A.store.getMeta('deletedTemplates', []);
     let rFolders = [], rTpls = [], rIds = [], rPal = null, rDel = [];
+    if (file && file.name && file.name !== LIB_NAME) { try { await patchMeta(file.id, { name: LIB_NAME }); } catch (e) { /* no es grave */ } }
     if (file && (!st || st.version !== file.version)) {
       const p = await download(file.id, false);
       rFolders = p.folders || []; rTpls = (p.templates || []).filter((t) => t && t.id); rIds = rTpls.map((t) => t.id); rPal = p.palette || null; rDel = p.deletedTemplates || [];
@@ -265,7 +272,7 @@
     let version = file ? file.version : null;
     if (!file || !sameSet(mFolders, rFolders) || !sameSet(mIds, rIds) || !sameSet(mDel, rDel) || ((mPal && mPal.t) || 0) !== rt) {
       const body = { format: 'anotador-library', v: 1, folders: mFolders, templates: mTpls, deletedTemplates: mDel, palette: mPal || null };
-      const res = file ? await updateJson(file.id, {}, body) : await createJson({ name: 'Anotador · biblioteca.json', parents: [root], mimeType: 'application/json', appProperties: { anotadorKind: 'library' } }, body);
+      const res = file ? await updateJson(file.id, {}, body) : await createJson({ name: LIB_NAME, parents: [root], mimeType: 'application/json', appProperties: { anotadorKind: 'library' } }, body);
       version = res.version;
     }
     await A.store.setMeta(key, { version, folders: mFolders, tplIds: mIds, delIds: mDel, palette: mPal || null });
@@ -339,7 +346,7 @@
     try { acc = await A.auth.signIn(); }
     catch (e) {
       const m = e.message || '';
-      if (/scope_denied/.test(m)) A.toast('Para sincronizar, marca la casilla que permite a Anotador usar tu Google Drive.', 6000);
+      if (/scope_denied/.test(m)) A.toast('Para sincronizar, marca la casilla que permite a Smart Notes usar tu Google Drive.', 6000);
       else if (/popup|closed|access_denied|user|canceled|cancelled/i.test(m)) A.toast('No se completó el inicio de sesión.');
       else if (!navigator.onLine) A.toast('No hay conexión a internet.', 4000);
       else if (/Authorization page|could not be loaded|redirect/i.test(m)) A.toast('Google no aceptó esta instalación de la extensión. Quítala en chrome://extensions y vuelve a cargarla (ver LEEME.txt).', 9000);
@@ -374,7 +381,7 @@
     const acc = A.auth.account();
     const when = Y.lastSync ? 'Última sincronización: ' + A.fmtDate(Y.lastSync) : '';
     const act = await A.dialog({
-      kind: 'choose', title: acc.name, text: acc.email + '. Tus documentos se guardan en la carpeta «Anotador» de tu Google Drive. ' + when, ok: 'Continuar',
+      kind: 'choose', title: acc.name, text: acc.email + '. Tus documentos se guardan en la carpeta «Smart Notes» de tu Google Drive. ' + when, ok: 'Continuar',
       options: [['sync', 'Sincronizar ahora'], ['out', 'Cerrar sesión en este equipo']], value: 'sync'
     });
     if (act === 'sync') { if (!A.auth.token() && !A.auth.canRefreshSilently()) await Y.reconnect(); else await Y.now(); }

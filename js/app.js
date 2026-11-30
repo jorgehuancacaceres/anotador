@@ -259,7 +259,7 @@
   }
   async function purgeAsk(ids) {
     const n = ids.length;
-    const ok = await A.dialog({ kind: 'confirm', title: 'Eliminar definitivamente', text: (n === 1 ? 'Este documento y sus anotaciones' : 'Estos ' + n + ' documentos y sus anotaciones') + ' se borrarán de todos tus equipos. No se puede deshacer' + (A.auth.signedIn() ? ' desde Anotador (en Google Drive quedarán 30 días en su papelera).' : '.'), ok: 'Eliminar', danger: true });
+    const ok = await A.dialog({ kind: 'confirm', title: 'Eliminar definitivamente', text: (n === 1 ? 'Este documento y sus anotaciones' : 'Estos ' + n + ' documentos y sus anotaciones') + ' se borrarán de todos tus equipos. No se puede deshacer' + (A.auth.signedIn() ? ' desde Smart Notes (en Google Drive quedarán 30 días en su papelera).' : '.'), ok: 'Eliminar', danger: true });
     if (!ok) return false;
     await purge(ids);
     A.toast(n === 1 ? 'Documento eliminado.' : n + ' documentos eliminados.');
@@ -447,7 +447,7 @@
       const has = await chrome.permissions.contains({ origins: [origin] });
       if (!has) {
         const site = /^file:/i.test(src) ? 'los archivos de tu equipo' : new URL(src).hostname;
-        const ok = await A.dialog({ kind: 'confirm', title: 'Permiso para abrir el PDF', text: 'Para traer este PDF, Anotador necesita permiso para leer ' + site + '. Chrome te lo preguntará una sola vez.', ok: 'Dar permiso' });
+        const ok = await A.dialog({ kind: 'confirm', title: 'Permiso para abrir el PDF', text: 'Para traer este PDF, Smart Notes necesita permiso para leer ' + site + '. Chrome te lo preguntará una sola vez.', ok: 'Dar permiso' });
         if (!ok) return false;
         let granted = false;
         try { granted = await chrome.permissions.request({ origins: [origin] }); } catch (e) { granted = false; }

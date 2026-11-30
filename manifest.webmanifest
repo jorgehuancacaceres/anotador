@@ -1,6 +1,6 @@
 {
-  "name": "Anotador — PDF",
-  "short_name": "Anotador",
+  "name": "Smart Notes — PDF",
+  "short_name": "Smart Notes",
   "description": "Escribe, resalta y dibuja sobre tus PDF.",
   "lang": "es",
   "start_url": "./index.html",
@@ -8,7 +8,7 @@
   "display": "standalone",
   "orientation": "any",
   "background_color": "#E7E9EE",
-  "theme_color": "#1D4ED8",
+  "theme_color": "#1B1650",
   "icons": [
     { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },

@@ -18,7 +18,7 @@
     const L = PDFLib;
     const out = await L.PDFDocument.create();
     out.setTitle(doc.name);
-    out.setProducer('Anotador');
+    out.setProducer('Smart Notes');
     let src = null;
     if (srcBytes) src = await L.PDFDocument.load(srcBytes, { ignoreEncryption: true });
     const fontR = await out.embedFont(L.StandardFonts.Helvetica);

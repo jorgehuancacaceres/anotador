@@ -16,7 +16,7 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 /* ---------- barra superior ---------- */
 .topbar{height:56px;flex:none;display:flex;align-items:center;gap:8px;padding:0 12px;background:var(--surface);border-bottom:1px solid var(--line)}
 .brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px}
-.logo{width:34px;height:34px;border-radius:9px;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center}
+.logo{width:36px;height:36px;display:block}
 .logo svg{width:20px;height:20px}
 .search{margin-left:16px;flex:0 1 380px;height:40px;display:flex;align-items:center;gap:8px;padding:0 12px;border-radius:10px;background:var(--soft);color:var(--muted)}
 .search input{flex:1;border:0;background:transparent;font:inherit;color:var(--text);outline:none;min-width:0}

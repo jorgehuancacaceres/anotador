@@ -1,4 +1,4 @@
-# Anotador — PDF
+# Smart Notes — PDF
 
 Escribe, resalta y dibuja sobre tus PDF con lápiz, dedo o ratón. Pensado para docentes.
 
@@ -7,7 +7,7 @@ Escribe, resalta y dibuja sobre tus PDF con lápiz, dedo o ratón. Pensado para 
 - **PC:** extensión de Chrome (se distribuye aparte).
 
 Cada usuario inicia sesión con su propia cuenta de Google. Los documentos se guardan en el equipo
-y se sincronizan con la carpeta «Anotador» de **su propio Google Drive**. La app solo puede ver
+y se sincronizan con la carpeta «Smart Notes» de **su propio Google Drive**. La app solo puede ver
 los archivos que ella misma creó (permiso `drive.file`); no hay servidor propio ni base de datos.
 
 Autor: Prof. Jorge Huanca Cáceres.
