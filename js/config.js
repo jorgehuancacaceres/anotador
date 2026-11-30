@@ -4,7 +4,7 @@
 (function (A) {
   'use strict';
   A.CONFIG = {
-    googleClientId: '',
+    googleClientId: '218223698870-d19gk83l06cv2urrg87b8ngk5hjqf5d0.apps.googleusercontent.com',
     driveScope: 'https://www.googleapis.com/auth/drive.file',
     appVersion: '0.2.0'
   };
