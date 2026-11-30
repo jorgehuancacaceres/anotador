@@ -1096,6 +1096,7 @@
     if (id.startsWith('color.')) { pickColor(+id.slice(6) - 1); return; }
     switch (id) {
       case 'thumbs': toggleThumbs(); break;
+      case 'fullscreen': A.toggleFullscreen(); break;
       case 'tool.select': setTool('select'); break;
       case 'tool.pen': setTool('pen'); break;
       case 'tool.hl': setTool('hl'); break;

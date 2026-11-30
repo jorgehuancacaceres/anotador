@@ -26,6 +26,10 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .chip.busy{background:#FFF4E0;color:#92400E}
 .chip.warn{background:#FEF2F2;color:#B91C1C}
 .chip.clickable{cursor:pointer}
+/* Estado de guardado: solo ícono y color; el texto queda como descripción (al pasar el ratón). Los avisos que piden una acción sí muestran texto. */
+#lib-status:not(.warn),#save-status:not(.warn){padding:6px;gap:0}
+#lib-status:not(.warn) span,#save-status:not(.warn) span{display:none}
+#lib-status svg,#save-status svg{width:17px;height:17px}
 .chip.clickable:hover{filter:brightness(.96)}
 .account.on{width:38px;height:38px;border-radius:50%;border:2px solid #E3E6EB;background:var(--accent);color:#fff;padding:0;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;font-weight:600;font-size:15px;flex:none}
 .account.on img{width:100%;height:100%;object-fit:cover}

@@ -43,7 +43,7 @@
     ['tool.select', 'Seleccionar', 'V'], ['tool.pen', 'Lápiz', 'P'], ['tool.hl', 'Resaltador', 'H'],
     ['tool.eraser', 'Borrador', 'E'], ['tool.shapes', 'Formas', 'S'],
     ['eraser.mode', 'Borrador: trazo completo / por zona', 'Shift+E'], ['select.mode', 'Selección: rectángulo / lazo', 'Shift+V'],
-    ['panel', 'Mostrar u ocultar el panel', 'Tab'], ['thumbs', 'Mostrar u ocultar las hojas (derecha)', 'M'], ['insert', 'Insertar página', 'N'],
+    ['panel', 'Mostrar u ocultar el panel', 'Tab'], ['thumbs', 'Mostrar u ocultar las hojas (derecha)', 'M'], ['fullscreen', 'Pantalla completa', 'F'], ['insert', 'Insertar página', 'N'],
     ['undo', 'Deshacer', 'Ctrl+Z'], ['redo', 'Rehacer', 'Ctrl+Y'],
     ['dup', 'Duplicar selección', 'Ctrl+D'], ['copy', 'Copiar selección', 'Ctrl+C'], ['paste', 'Pegar', 'Ctrl+V'],
     ['delete', 'Eliminar selección', 'Delete'], ['zoomin', 'Acercar', 'Ctrl+='], ['zoomout', 'Alejar', 'Ctrl+-'],
@@ -386,4 +386,33 @@
     }
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+
+  /* ---------- pantalla completa ---------- */
+  const FS_ON = '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>';
+  const FS_OFF = '<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>';
+  A.isFullscreen = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+  A.toggleFullscreen = function () {
+    const d = document, el = d.documentElement;
+    try {
+      if (A.isFullscreen()) (d.exitFullscreen || d.webkitExitFullscreen).call(d);
+      else { const r = (el.requestFullscreen || el.webkitRequestFullscreen).call(el, { navigationUI: 'hide' }); if (r && r.catch) r.catch(() => A.toast('Este navegador no permite la pantalla completa aquí.')); }
+    } catch (e) { A.toast('Este navegador no permite la pantalla completa aquí.'); }
+  };
+  function renderFs() {
+    const on = A.isFullscreen();
+    const k = A.K && A.K.fullscreen ? ' (' + A.K.fullscreen + ')' : '';
+    document.querySelectorAll('.btn-fs').forEach((b) => {
+      b.innerHTML = '<svg viewBox="0 0 24 24">' + (on ? FS_OFF : FS_ON) + '</svg>';
+      b.title = (on ? 'Salir de pantalla completa' : 'Pantalla completa') + k;
+      b.setAttribute('aria-label', on ? 'Salir de pantalla completa' : 'Pantalla completa');
+    });
+  }
+  function initFs() {
+    const ok = document.fullscreenEnabled || document.webkitFullscreenEnabled;
+    document.querySelectorAll('.btn-fs').forEach((b) => { if (!ok) b.classList.add('hidden'); else b.addEventListener('click', A.toggleFullscreen); });
+    renderFs();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initFs); else initFs();
+  document.addEventListener('fullscreenchange', renderFs);
+  document.addEventListener('webkitfullscreenchange', renderFs);
 })(window.A = window.A || {});

@@ -401,6 +401,7 @@
       el.className = 'chip ' + cls + (clickable ? ' clickable' : '');
       el.innerHTML = '<svg viewBox="0 0 24 24">' + ICON[icon] + '</svg><span>' + text + '</span>';
       el.title = Y.lastError ? text + ' (' + Y.lastError + ')' : text;
+      el.setAttribute('aria-label', text); el.setAttribute('role', 'status');
     }
     const b = $('#btn-account');
     if (b) {
