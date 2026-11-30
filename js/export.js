@@ -45,7 +45,8 @@
             const ct = (A.customTemplates || []).find((t) => t.id === p.key);
             if (ct) {
               if (!imgCache[p.key]) imgCache[p.key] = await out.embedPng(await dataUrlBytes(ct.png));
-              page.drawImage(imgCache[p.key], { x: 0, y: 0, width: pg.w, height: pg.h });
+              const im = imgCache[p.key], r = A.fitRect(im.width, im.height, pg.w, pg.h);
+              page.drawImage(im, { x: r.x, y: H - r.y - r.h, width: r.w, height: r.h });
             }
           }
         }

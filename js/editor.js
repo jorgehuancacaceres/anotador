@@ -1003,11 +1003,22 @@
       const cur = E.doc.pages[E.cur];
       return { ...cur };
     }
-    return { kind: 'tpl', tpl, paper: INS.paper, sp: INS.sp, w: A.PAGE_A4.w, h: A.PAGE_A4.h };
+    // Mismo tamaño que la hoja actual. Los diseños propios conservan su orientación.
+    const cur = E.doc.pages[E.cur] || A.PAGE_A4;
+    let w = cur.w || A.PAGE_A4.w, h = cur.h || A.PAGE_A4.h;
+    if (tpl.startsWith('custom:')) {
+      const img = A.customImages && A.customImages[tpl.slice(7)];
+      if (img && img.naturalWidth && img.naturalHeight) {
+        const long = Math.max(w, h), short = Math.min(w, h);
+        if (img.naturalWidth > img.naturalHeight) { w = long; h = short; } else { w = short; h = long; }
+      }
+    }
+    return { kind: 'tpl', tpl, paper: INS.paper, sp: INS.sp, w, h };
   }
-  async function paintTplCanvas(c, pg, cssW) {
-    const s = (c.width = cssW * 2) / pg.w;
-    c.height = Math.round(pg.h * s);
+  async function paintTplCanvas(c, pg, boxW, boxH) {
+    const s = Math.min(boxW * 2 / pg.w, boxH * 2 / pg.h);
+    c.width = Math.round(pg.w * s); c.height = Math.round(pg.h * s);
+    c.style.width = c.width / 2 + 'px'; c.style.height = c.height / 2 + 'px';
     const ctx = c.getContext('2d');
     ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
     if (pg.kind === 'pdf') {
@@ -1021,18 +1032,18 @@
     }
   }
   function renderInsert() {
-    const tile = (key, name) => `<button class="tpl${INS.tpl === key ? ' on' : ''}" data-tpl="${A.esc(key)}"><canvas></canvas><span>${A.esc(name)}</span></button>`;
+    const tile = (key, name, del) => `<button class="tpl${INS.tpl === key ? ' on' : ''}" data-tpl="${A.esc(key)}"><span class="thumb"><canvas></canvas></span><span>${A.esc(name)}</span>${del ? `<span class="tdel" role="button" data-deltpl="${A.esc(del)}" title="Eliminar diseño" aria-label="Eliminar diseño">×</span>` : ''}</button>`;
     $('#tpl-grid').innerHTML = A.TEMPLATES.map(([k, n]) => tile(k, n)).join('');
-    $('#tpl-other').innerHTML = tile('same', 'Igual a la actual') + (A.customTemplates || []).map((t) => tile('custom:' + t.id, t.name)).join('') +
+    $('#tpl-other').innerHTML = tile('same', 'Igual a la actual') + (A.customTemplates || []).map((t) => tile('custom:' + t.id, t.name, t.id)).join('') +
       '<button class="tpl" data-act="newtpl"><span class="newtpl"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Importar diseño desde PDF o imagen</span><span>Nuevo diseño</span></button>';
     $$('#dlg-insert .tpl[data-tpl]').forEach((b) => {
       const k = b.dataset.tpl;
       const pg = k === 'same' ? { ...tplPage('same'), withAnn: true, srcId: E.doc.pages[E.cur].id } : tplPage(k);
-      paintTplCanvas(b.querySelector('canvas'), pg, 90);
+      paintTplCanvas(b.querySelector('canvas'), pg, 90, 127);
     });
     const same = INS.tpl === 'same';
     const prev = same ? { ...tplPage('same'), withAnn: INS.ann, srcId: E.doc.pages[E.cur].id } : tplPage(INS.tpl);
-    paintTplCanvas($('#tpl-preview'), prev, 170);
+    paintTplCanvas($('#tpl-preview'), prev, 170, 240);
     $('#tpl-name').textContent = same ? (INS.ann ? 'Copia de la página actual' : 'Igual a la actual, sin anotaciones') : A.templateName(INS.tpl);
     $('#opt-ann').classList.toggle('hidden', !same);
     $('#chk-ann').checked = INS.ann;
@@ -1044,6 +1055,8 @@
     $('#btn-do-insert').textContent = INS.count === 1 ? 'Insertar 1 página' : 'Insertar ' + INS.count + ' páginas';
   }
   function onInsertClick(e) {
+    const del = e.target.closest('[data-deltpl]');
+    if (del) { e.preventDefault(); e.stopPropagation(); deleteTemplate(del.dataset.deltpl); return; }
     const t = e.target.closest('button, [data-close]');
     if (!t) return;
     if (t.hasAttribute('data-close')) { $('#dlg-insert').classList.add('hidden'); return; }
@@ -1082,21 +1095,23 @@
   /* Diseño propio a partir de una imagen o de la primera página de un PDF */
   async function importTemplate(file) {
     try {
-      const W = 1190, H = 1684;
-      const c = document.createElement('canvas'); c.width = W; c.height = H;
+      // Se conserva la forma del original (vertical u horizontal); el lado largo mide 1684 px.
+      const LONG = 1684;
+      const c = document.createElement('canvas');
       const ctx = c.getContext('2d');
-      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
+      const setSize = (w, h) => { const s = LONG / Math.max(w, h); c.width = Math.round(w * s); c.height = Math.round(h * s); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); return s; };
       if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
         const pdf = await A.loadPdf(await file.arrayBuffer());
         const p = await pdf.getPage(1);
         const vp1 = p.getViewport({ scale: 1 });
-        const s = Math.min(W / vp1.width, H / vp1.height);
+        const s = setSize(vp1.width, vp1.height);
         await p.render({ canvasContext: ctx, viewport: p.getViewport({ scale: s }) }).promise;
         pdf.destroy();
       } else {
         const url = URL.createObjectURL(file);
         const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
-        ctx.drawImage(img, 0, 0, W, H);
+        setSize(img.naturalWidth, img.naturalHeight);
+        ctx.drawImage(img, 0, 0, c.width, c.height);
         URL.revokeObjectURL(url);
       }
       const name = await A.dialog({ kind: 'prompt', title: 'Nuevo diseño', text: 'Nombre del diseño', value: file.name.replace(/\.[^.]+$/, '') });
@@ -1110,6 +1125,23 @@
       renderInsert();
       A.toast('Diseño guardado.');
     } catch (e) { console.error(e); A.toast('No se pudo usar ese archivo como diseño.'); }
+  }
+
+  async function deleteTemplate(id) {
+    const t = (A.customTemplates || []).find((x) => x.id === id);
+    if (!t) return;
+    const ok = await A.dialog({ kind: 'confirm', title: 'Eliminar diseño', text: 'Se eliminará el diseño «' + t.name + '» de todos tus equipos. Las páginas que ya lo usan quedarán en blanco.', ok: 'Eliminar', danger: true });
+    if (!ok) return;
+    A.customTemplates = A.customTemplates.filter((x) => x.id !== id);
+    await A.store.setMeta('customTemplates', A.customTemplates);
+    const gone = await A.store.getMeta('deletedTemplates', []);
+    if (!gone.includes(id)) { gone.push(id); await A.store.setMeta('deletedTemplates', gone); }
+    await A.loadCustomTemplates();
+    if (INS.tpl === 'custom:' + id) INS.tpl = 'blank';
+    if (S().insert.tpl === 'custom:' + id) { S().insert.tpl = 'grid'; A.saveSettings(); }
+    if (A.sync) A.sync.schedule();
+    renderInsert();
+    A.toast('Diseño eliminado.');
   }
 
   /* ================= atajos de teclado ================= */

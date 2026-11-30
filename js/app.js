@@ -313,7 +313,7 @@
     const now = Date.now();
     const doc = {
       id: A.uid(), name: name.trim() || 'Cuaderno sin título', folder: L.folder === '__all' ? '' : L.folder,
-      pages: [{ id: A.uid(), kind: 'tpl', tpl: ins.tpl === 'same' ? 'grid' : ins.tpl, paper: ins.paper, sp: ins.sp, w: A.PAGE_A4.w, h: A.PAGE_A4.h }],
+      pages: [{ id: A.uid(), kind: 'tpl', tpl: ins.tpl === 'same' ? 'grid' : ins.tpl, paper: ins.paper, sp: ins.sp, ...A.tplSize(ins.tpl) }],
       ann: {}, hasPdf: false, createdAt: now, updatedAt: now, thumb: ''
     };
     doc.thumb = await A.makeThumb(doc, null);

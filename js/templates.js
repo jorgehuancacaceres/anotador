@@ -83,6 +83,21 @@
     return out;
   };
 
+  /* Rectángulo donde cabe una imagen iw×ih dentro de w×h sin deformarla, centrada */
+  A.fitRect = function (iw, ih, w, h) {
+    if (!iw || !ih) return { x: 0, y: 0, w, h };
+    const s = Math.min(w / iw, h / ih);
+    const fw = iw * s, fh = ih * s;
+    return { x: (w - fw) / 2, y: (h - fh) / 2, w: fw, h: fh };
+  };
+
+  /* Tamaño A4 de una hoja nueva: horizontal si el diseño propio es horizontal */
+  A.tplSize = function (tpl) {
+    const img = tpl && tpl.startsWith('custom:') && A.customImages && A.customImages[tpl.slice(7)];
+    if (img && img.naturalWidth > img.naturalHeight) return { w: A.PAGE_A4.h, h: A.PAGE_A4.w };
+    return { w: A.PAGE_A4.w, h: A.PAGE_A4.h };
+  };
+
   A.templateName = function (tpl) {
     const f = A.TEMPLATES.find((t) => t[0] === tpl);
     if (f) return f[1];
@@ -109,7 +124,7 @@
         ctx.fillText(p.text, p.x, p.y);
       } else if (p.t === 'image') {
         const img = A.customImages && A.customImages[p.key];
-        if (img) ctx.drawImage(img, 0, 0, page.w, page.h);
+        if (img) { const r = A.fitRect(img.naturalWidth, img.naturalHeight, page.w, page.h); ctx.drawImage(img, r.x, r.y, r.w, r.h); }
       }
     }
   };
