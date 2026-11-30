@@ -8,7 +8,7 @@
     driveScope: 'https://www.googleapis.com/auth/drive.file',
     // Selector de archivos de Google («Desde Google Drive»): número del proyecto y clave de API (pública, limitada a este sitio y a la API Picker).
     googleAppId: '218223698870',
-    googleApiKey: '',
-    appVersion: '0.3.1'
+    googleApiKey: 'AIzaSyAUnN-xbTfNsg_RDvIG116KLJn75irlUCI',
+    appVersion: '0.3.2'
   };
 })(window.A = window.A || {});
