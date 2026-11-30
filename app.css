@@ -83,6 +83,8 @@ body.dragging .lib-main{outline:3px dashed var(--accent);outline-offset:-10px}
 .toolbar{width:80px;flex:none;background:var(--surface);border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 0;overflow-y:auto;overflow-x:hidden}
 .tool{position:relative;width:66px;min-height:56px;border:0;border-radius:12px;background:transparent;color:#374151;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:10px;flex:none;padding:4px 0}
 .tool.active{background:var(--accent-soft);color:var(--accent)}
+.tool[data-tool="pen"] svg,.tool[data-tool="hl"] svg{stroke-width:2.4}
+.tool[data-tool="hl"] svg{filter:drop-shadow(0 0 .4px rgba(0,0,0,.55))}
 .tool kbd{position:absolute;top:3px;right:4px;min-width:14px;height:14px;padding:0 3px;border-radius:4px;background:var(--soft);border:1px solid var(--line);color:var(--muted);font:600 9px/12px system-ui;text-align:center}
 .tool kbd:empty{display:none}
 .toolbar .sep{width:40px;height:1px;background:var(--line);margin:4px 0;flex:none}

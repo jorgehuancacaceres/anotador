@@ -728,7 +728,15 @@
     return `<label class="row-check"><span>${label}</span><input type="checkbox" data-check="${key}" ${on ? 'checked' : ''}></label>`;
   }
 
+  /* Íconos del lápiz y del resaltador con el color que tienen ahora */
+  function paintToolIcons() {
+    const st = S();
+    const pen = $('#toolbar .tool[data-tool="pen"] svg'), hl = $('#toolbar .tool[data-tool="hl"] svg');
+    if (pen) pen.style.color = st.pen.color;
+    if (hl) hl.style.color = st.hl.color;
+  }
   function renderPanel() {
+    paintToolIcons();
     const p = $('#panel');
     const st = S();
     const hide = '<button class="hide" data-act="hidepanel"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>Ocultar</button>';
@@ -769,7 +777,7 @@
       const sh = st.shape;
       const icon = { line: '<path d="M5 19L19 5"/>', arrow: '<path d="M5 19L19 5M10 5h9v9"/>', rect: '<rect x="4" y="6" width="16" height="12"/>', ellipse: '<ellipse cx="12" cy="12" rx="8" ry="6"/>', tri: '<path d="M12 4l9 16H3z"/>', axes: '<path d="M5 3v16h16M5 3L3 6M5 3l2 3M21 19l-3-2M21 19l-3 2"/>' };
       const names = { line: 'Línea', arrow: 'Flecha', rect: 'Rectángulo', ellipse: 'Elipse', tri: 'Triángulo', axes: 'Ejes X e Y' };
-      h = `<h3>Formas</h3><div class="shape-grid">${Object.keys(icon).map((k) => `<button class="opt${sh.kind === k ? ' on' : ''}" data-set="shape.kind" data-val="${k}" title="${names[k]}" aria-label="${names[k]}"><svg viewBox="0 0 24 24">${icon[k]}</svg></button>`).join('')}</div>
+      h = `<h3>Formas</h3><div class="shape-grid">${Object.keys(icon).map((k) => `<button class="opt${sh.kind === k ? ' on' : ''}" data-set="shape.kind" data-val="${k}" title="${names[k]}${A.K['shape.' + k] ? ' (' + A.K['shape.' + k] + ')' : ''}" aria-label="${names[k]}"><svg viewBox="0 0 24 24">${icon[k]}</svg></button>`).join('')}</div>
         <div class="label">Color del borde</div><div class="swatches">${sw(INK, sh.stroke, 'shape.stroke')}${customSw('shape.stroke', sh.stroke, INK)}</div>
         <div class="label">Relleno</div><div class="swatches">${sw(FILLS, sh.fill, 'shape.fill')}</div>
         <div class="label">Grosor</div>${widths('shape.w', sh.w, { s: 2, m: 3, l: 5 })}
@@ -1094,6 +1102,7 @@
   function toggleThumbs() { S().thumbs = !S().thumbs; A.saveSettings(); applyThumbs(); }
   function runAction(id) {
     if (id.startsWith('color.')) { pickColor(+id.slice(6) - 1); return; }
+    if (id.startsWith('shape.')) { S().shape.kind = id.slice(6); A.saveSettings(); if (S().tool !== 'shapes') setTool('shapes'); else renderPanel(); return; }
     switch (id) {
       case 'thumbs': toggleThumbs(); break;
       case 'fullscreen': A.toggleFullscreen(); break;
@@ -1242,7 +1251,7 @@
     $('#toolbar').addEventListener('click', (e) => {
       const b = e.target.closest('button');
       if (!b) return;
-      if (b.dataset.tool) { if (b.dataset.tool === S().tool && !S().panel) togglePanel(); else setTool(b.dataset.tool); }
+      if (b.dataset.tool) { if (b.dataset.tool === S().tool) togglePanel(); else setTool(b.dataset.tool); }
       else if (b.id === 'btn-insert') openInsert();
       else if (b.id === 'btn-panel') togglePanel();
       else if (b.id === 'btn-keys') { keyWait = null; renderKeys(); $('#dlg-keys').classList.remove('hidden'); }

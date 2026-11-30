@@ -47,7 +47,9 @@
     ['undo', 'Deshacer', 'Ctrl+Z'], ['redo', 'Rehacer', 'Ctrl+Y'],
     ['dup', 'Duplicar selección', 'Ctrl+D'], ['copy', 'Copiar selección', 'Ctrl+C'], ['paste', 'Pegar', 'Ctrl+V'],
     ['delete', 'Eliminar selección', 'Delete'], ['zoomin', 'Acercar', 'Ctrl+='], ['zoomout', 'Alejar', 'Ctrl+-'],
-    ['export', 'Exportar PDF', 'Ctrl+Shift+S']
+    ['export', 'Exportar PDF', 'Ctrl+Shift+S'],
+    ['shape.line', 'Forma: línea', ''], ['shape.arrow', 'Forma: flecha', ''], ['shape.rect', 'Forma: rectángulo', ''],
+    ['shape.ellipse', 'Forma: elipse', ''], ['shape.tri', 'Forma: triángulo', ''], ['shape.axes', 'Forma: ejes X e Y', '']
   ].concat([1, 2, 3, 4, 5, 6, 7, 8].map((n) => ['color.' + n, 'Color ' + n + ' de la herramienta', String(n)]));
   A.defaultKeys = () => Object.fromEntries(A.ACTIONS.map((a) => [a[0], a[2]]));
   A.K = (function () { try { return Object.assign(A.defaultKeys(), JSON.parse(localStorage.getItem('anotador.keys')) || {}); } catch (e) { return A.defaultKeys(); } })();
