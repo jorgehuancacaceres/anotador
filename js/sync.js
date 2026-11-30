@@ -92,10 +92,10 @@
   const pdfName = (d) => safeName(d.name) + '.pdf';
 
   function docPayload(d) {
-    return { format: 'anotador-doc', v: 1, id: d.id, name: d.name, folder: d.folder || '', pages: d.pages, ann: d.ann || {}, hasPdf: !!d.hasPdf, createdAt: d.createdAt, updatedAt: d.updatedAt, thumb: d.thumb || '' };
+    return { format: 'anotador-doc', v: 1, id: d.id, name: d.name, folder: d.folder || '', pages: d.pages, ann: d.ann || {}, hasPdf: !!d.hasPdf, createdAt: d.createdAt, updatedAt: d.updatedAt, thumb: d.thumb || '', trashed: d.trashed || 0 };
   }
   function docFromPayload(p) {
-    return { id: p.id, name: p.name, folder: p.folder || '', pages: p.pages, ann: p.ann || {}, hasPdf: !!p.hasPdf, createdAt: p.createdAt || Date.now(), updatedAt: p.updatedAt || Date.now(), thumb: p.thumb || '' };
+    return { id: p.id, name: p.name, folder: p.folder || '', pages: p.pages, ann: p.ann || {}, hasPdf: !!p.hasPdf, createdAt: p.createdAt || Date.now(), updatedAt: p.updatedAt || Date.now(), thumb: p.thumb || '', trashed: p.trashed || 0 };
   }
   const openId = () => (A.view === 'editor' && A.E && A.E.doc ? A.E.doc.id : null);
 
@@ -148,7 +148,7 @@
       seen.add(d.id);
       const st = await getState(d.id);
       const rem = remoteDoc.get(d.id);
-      const localChanged = !st || d.updatedAt !== st.updatedAt || d.name !== st.name || (d.folder || '') !== (st.folder || '');
+      const localChanged = !st || d.updatedAt !== st.updatedAt || d.name !== st.name || (d.folder || '') !== (st.folder || '') || (d.trashed || 0) !== (st.trashed || 0);
       if (st && st.jsonId && !rem) {
         // se eliminó en otro equipo
         if (d.id === openNow) continue;
@@ -158,12 +158,25 @@
         continue;
       }
       if (!rem) { await upload(d, null, null, remotePdf.get(d.id), root); continue; }
-      const remoteChanged = !st || rem.version !== st.version;
+      let remoteChanged = !st || rem.version !== st.version;
+      let payload = null;
+      if (remoteChanged && st && st.jsonId === rem.id) {
+        // Drive cambia el número de versión también por motivos propios: se mira si el contenido es el que este equipo subió.
+        payload = await download(rem.id, false);
+        if (payload.updatedAt === st.updatedAt && payload.name === st.name && (payload.folder || '') === (st.folder || '') && (payload.trashed || 0) === (st.trashed || 0)) {
+          st.version = rem.version; await setState(d.id, st); remoteChanged = false;
+        }
+      }
       if (!remoteChanged && !localChanged) continue;
       if (!remoteChanged && localChanged) { await upload(d, st, rem, remotePdf.get(d.id), root); continue; }
       if (d.id === openNow) continue; // se resuelve al cerrar el documento
-      const payload = await download(rem.id, false);
+      if (!payload) payload = await download(rem.id, false);
       if (!st && sameDoc(d, payload)) { await setState(d.id, stateFrom(d, rem, remotePdf.get(d.id))); continue; }
+      if (localChanged && sameInk(d, payload)) {
+        // mismas anotaciones en los dos lados: no hace falta una copia; queda el nombre, carpeta y estado de este equipo
+        await upload(d, st, rem, remotePdf.get(d.id), root);
+        continue;
+      }
       if (localChanged) {
         // cambiado en los dos lados: se conservan ambas versiones
         const copy = docFromPayload(payload);
@@ -202,9 +215,10 @@
     return changedLocal;
   }
 
+  function sameInk(d, p) { return JSON.stringify(d.ann || {}) === JSON.stringify(p.ann || {}) && JSON.stringify(d.pages) === JSON.stringify(p.pages); }
   function sameDoc(d, p) { return d.updatedAt === p.updatedAt && JSON.stringify(d.ann || {}) === JSON.stringify(p.ann || {}); }
   function stateFrom(d, rem, pdf) {
-    return { jsonId: rem.id, version: rem.version, pdfId: pdf ? pdf.id : null, updatedAt: d.updatedAt, name: d.name, folder: d.folder || '' };
+    return { jsonId: rem.id, version: rem.version, pdfId: pdf ? pdf.id : null, updatedAt: d.updatedAt, name: d.name, folder: d.folder || '', trashed: d.trashed || 0 };
   }
 
   async function upload(d, st, rem, remPdf, root) {
@@ -310,7 +324,7 @@
     if ((await A.store.getMeta(acctKey('tombstones'), [])).length) return true;
     for (const d of await A.store.allDocs()) {
       const st = await getState(d.id);
-      if (!st || d.updatedAt !== st.updatedAt || d.name !== st.name || (d.folder || '') !== (st.folder || '')) return true;
+      if (!st || d.updatedAt !== st.updatedAt || d.name !== st.name || (d.folder || '') !== (st.folder || '') || (d.trashed || 0) !== (st.trashed || 0)) return true;
     }
     return false;
   };

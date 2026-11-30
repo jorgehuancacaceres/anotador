@@ -41,7 +41,7 @@
   A.store = {
     listDocs() {
       return tx('docs', 'readonly', (s) => reqP(s.getAll())).then((docs) =>
-        docs.map((d) => ({ id: d.id, name: d.name, folder: d.folder || '', updatedAt: d.updatedAt, pageCount: d.pages.length, thumb: d.thumb || '' }))
+        docs.map((d) => ({ id: d.id, name: d.name, folder: d.folder || '', updatedAt: d.updatedAt, pageCount: d.pages.length, thumb: d.thumb || '', trashed: d.trashed || 0 }))
           .sort((a, b) => b.updatedAt - a.updatedAt));
     },
     allDocs() { return tx('docs', 'readonly', (s) => reqP(s.getAll())); },

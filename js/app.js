@@ -139,7 +139,7 @@
   };
 
   /* ---------- biblioteca ---------- */
-  const L = { folder: '__all', docs: [], folders: [], query: '' };
+  const L = { folder: '__all', all: [], docs: [], trash: [], folders: [], query: '', sel: new Set(), selecting: false };
 
   A.showLibrary = async function () {
     A.view = 'library';
@@ -150,10 +150,19 @@
 
   A.refreshLibrary = () => refreshLibrary();
   const changed = () => A.sync && A.sync.schedule();
+  const TRASH_DAYS = 30;
+  const TRASH_ICON = '<svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>';
   async function refreshLibrary() {
-    L.docs = await A.store.listDocs();
+    let all = await A.store.listDocs();
+    // la papelera se vacía sola: más de 30 días → se elimina definitivamente
+    const old = all.filter((d) => d.trashed && Date.now() - d.trashed > TRASH_DAYS * 864e5);
+    if (old.length) { await purge(old.map((d) => d.id)); all = await A.store.listDocs(); }
+    L.all = all;
+    L.docs = all.filter((d) => !d.trashed);
+    L.trash = all.filter((d) => d.trashed).sort((a, b) => b.trashed - a.trashed);
     L.folders = await A.store.getMeta('folders', []);
     for (const d of L.docs) if (d.folder && !L.folders.includes(d.folder)) L.folders.push(d.folder);
+    for (const id of [...L.sel]) if (!all.some((d) => d.id === id)) L.sel.delete(id);
     renderFolders(); renderDocs();
   }
 
@@ -161,28 +170,101 @@
     const nav = $('#folders');
     const count = (f) => L.docs.filter((d) => d.folder === f).length;
     let h = '<div class="fcap">CARPETAS</div>';
-    const item = (key, label, n) => `<button class="folder${L.folder === key ? ' active' : ''}" data-folder="${A.esc(key)}"><svg viewBox="0 0 24 24"><path d="M3 6h6l2 2h10v11H3z"/></svg><span>${A.esc(label)}</span><span class="n">${n === '' ? '' : n}</span></button>`;
+    const item = (key, label, n, icon) => `<button class="folder${L.folder === key ? ' active' : ''}${key === '__trash' ? ' trash' : ''}" data-folder="${A.esc(key)}">${icon || '<svg viewBox="0 0 24 24"><path d="M3 6h6l2 2h10v11H3z"/></svg>'}<span>${A.esc(label)}</span><span class="n">${n === '' ? '' : n}</span></button>`;
     h += item('__all', 'Recientes', '');
     for (const f of L.folders) h += item(f, f, count(f));
     if (L.docs.some((d) => !d.folder)) h += item('', 'Sin carpeta', count(''));
     h += '<button class="folder add" id="btn-new-folder"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>Nueva carpeta</span></button>';
+    h += '<div class="fspacer"></div>' + item('__trash', 'Papelera', L.trash.length || '', TRASH_ICON);
     nav.innerHTML = h;
   }
 
-  function renderDocs() {
+  function visibleDocs() {
     const q = L.query.trim().toLowerCase();
-    let docs = L.folder === '__all' ? L.docs : L.docs.filter((d) => d.folder === L.folder);
+    let docs = L.folder === '__trash' ? L.trash : L.folder === '__all' ? L.docs : L.docs.filter((d) => d.folder === L.folder);
     if (q) docs = docs.filter((d) => d.name.toLowerCase().includes(q));
-    $('#lib-title').textContent = L.folder === '__all' ? 'Recientes' : (L.folder || 'Sin carpeta');
+    return docs;
+  }
+
+  function renderDocs() {
+    const docs = visibleDocs();
+    const inTrash = L.folder === '__trash';
+    $('#lib-title').textContent = inTrash ? 'Papelera' : L.folder === '__all' ? 'Recientes' : (L.folder || 'Sin carpeta');
+    $('#lib-sub').textContent = inTrash ? 'Los documentos se eliminan definitivamente después de ' + TRASH_DAYS + ' días' : 'Ordenado por última edición';
+    $('#btn-empty-trash').classList.toggle('hidden', !inTrash || !L.trash.length);
+    $('#btn-select').classList.toggle('hidden', !docs.length || L.sel.size > 0);
     const grid = $('#doc-grid');
+    grid.classList.toggle('selecting', L.sel.size > 0);
     grid.innerHTML = docs.map((d) => `
-      <div class="doc" data-id="${d.id}" role="button" tabindex="0">
+      <div class="doc${L.sel.has(d.id) ? ' picked' : ''}" data-id="${d.id}" role="button" tabindex="0">
         <span class="th" ${d.thumb ? `style="background-image:url('${d.thumb}')"` : ''}></span>
         <span class="nm">${A.esc(d.name)}</span>
-        <span class="mt">${A.fmtDate(d.updatedAt)} · ${d.pageCount} pág.</span>
+        <span class="mt">${inTrash ? 'Eliminado ' + A.fmtDate(d.trashed) : A.fmtDate(d.updatedAt)} · ${d.pageCount} pág.</span>
+        <button class="pick" data-pick="${d.id}" role="checkbox" aria-checked="${L.sel.has(d.id)}" aria-label="Seleccionar ${A.esc(d.name)}"><svg viewBox="0 0 24 24"><path d="M5 12l4 4 10-10"/></svg></button>
         <button class="more" data-more="${d.id}" aria-label="Opciones de ${A.esc(d.name)}"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button>
       </div>`).join('');
-    $('#lib-empty').classList.toggle('hidden', docs.length > 0);
+    const empty = $('#lib-empty');
+    empty.classList.toggle('hidden', docs.length > 0);
+    empty.innerHTML = inTrash ? '<p><b>La papelera está vacía.</b></p>' : '<p><b>Aún no hay documentos aquí.</b></p><p>Importa un PDF o arrástralo a esta ventana. También puedes crear un cuaderno en blanco.</p>';
+    renderSelBar();
+  }
+
+  /* ---------- selección múltiple ---------- */
+  function renderSelBar() {
+    const n = L.sel.size, inTrash = L.folder === '__trash';
+    $('#sel-bar').classList.toggle('hidden', n === 0 && !L.selecting);
+    $('#sel-count').textContent = n === 1 ? '1 seleccionado' : n + ' seleccionados';
+    const all = visibleDocs();
+    $('#sel-all').textContent = n && all.every((d) => L.sel.has(d.id)) ? 'Quitar la selección' : 'Seleccionar todo';
+    $('#sel-move').classList.toggle('hidden', inTrash);
+    $('#sel-restore').classList.toggle('hidden', !inTrash);
+    $('#sel-delete').querySelector('span').textContent = inTrash ? 'Eliminar definitivamente' : 'Eliminar';
+    for (const id of ['#sel-move', '#sel-restore', '#sel-delete']) $(id).disabled = n === 0;
+  }
+  function togglePick(id) {
+    if (L.sel.has(id)) L.sel.delete(id); else L.sel.add(id);
+    const el = $('#doc-grid').querySelector(`.doc[data-id="${id}"]`);
+    if (el) { el.classList.toggle('picked', L.sel.has(id)); el.querySelector('.pick').setAttribute('aria-checked', L.sel.has(id)); }
+    $('#doc-grid').classList.toggle('selecting', L.sel.size > 0 || L.selecting);
+    $('#btn-select').classList.toggle('hidden', L.sel.size > 0 || L.selecting || !visibleDocs().length);
+    renderSelBar();
+  }
+  function clearSelection() { L.sel.clear(); L.selecting = false; renderDocs(); }
+
+  async function moveSelected() {
+    const ids = [...L.sel];
+    const opts = [['', 'Sin carpeta']].concat(L.folders.map((f) => [f, f]));
+    const f = await A.dialog({ kind: 'choose', title: 'Mover ' + (ids.length === 1 ? '1 documento' : ids.length + ' documentos'), text: '¿A qué carpeta?', options: opts, value: L.folder !== '__all' && L.folder !== '__trash' ? L.folder : '' });
+    if (f === null) return;
+    for (const id of ids) { const doc = await A.store.getDoc(id); if (doc && (doc.folder || '') !== f) { doc.folder = f; await A.store.putDoc(doc); } }
+    A.toast(ids.length === 1 ? 'Documento movido.' : ids.length + ' documentos movidos.');
+    L.sel.clear(); L.selecting = false; await refreshLibrary(); changed();
+  }
+
+  /* ---------- papelera ---------- */
+  async function toTrash(ids) {
+    const now = Date.now();
+    for (const id of ids) { const doc = await A.store.getDoc(id); if (doc) { doc.trashed = now; await A.store.putDoc(doc); } }
+    L.lastTrashed = ids;
+    A.toast(ids.length === 1 ? 'Enviado a la papelera.' : ids.length + ' documentos enviados a la papelera.', 3500);
+    await refreshLibrary(); changed();
+  }
+  async function restore(ids) {
+    for (const id of ids) { const doc = await A.store.getDoc(id); if (doc) { doc.trashed = 0; await A.store.putDoc(doc); } }
+    A.toast(ids.length === 1 ? 'Documento restaurado.' : ids.length + ' documentos restaurados.');
+    await refreshLibrary(); changed();
+  }
+  async function purge(ids) {
+    for (const id of ids) { if (A.sync) await A.sync.recordDelete(id); await A.store.deleteDoc(id); }
+  }
+  async function purgeAsk(ids) {
+    const n = ids.length;
+    const ok = await A.dialog({ kind: 'confirm', title: 'Eliminar definitivamente', text: (n === 1 ? 'Este documento y sus anotaciones' : 'Estos ' + n + ' documentos y sus anotaciones') + ' se borrarán de todos tus equipos. No se puede deshacer' + (A.auth.signedIn() ? ' desde Anotador (en Google Drive quedarán 30 días en su papelera).' : '.'), ok: 'Eliminar', danger: true });
+    if (!ok) return false;
+    await purge(ids);
+    A.toast(n === 1 ? 'Documento eliminado.' : n + ' documentos eliminados.');
+    await refreshLibrary(); changed();
+    return true;
   }
 
   async function importFiles(files) {
@@ -267,11 +349,16 @@
   };
 
   async function docMenu(id) {
-    const d = L.docs.find((x) => x.id === id);
+    const d = L.all.find((x) => x.id === id);
     if (!d) return;
+    if (d.trashed) {
+      const act = await A.dialog({ kind: 'choose', title: d.name, text: 'Este documento está en la papelera.', ok: 'Continuar', options: [['restore', 'Restaurar'], ['purge', 'Eliminar definitivamente']], value: 'restore' });
+      if (act === 'restore') restore([id]); else if (act === 'purge') purgeAsk([id]);
+      return;
+    }
     const act = await A.dialog({
       kind: 'choose', title: d.name, text: '¿Qué quieres hacer con este documento?', ok: 'Continuar',
-      options: [['open', 'Abrir'], ['rename', 'Cambiar el nombre'], ['move', 'Mover a otra carpeta'], ['export', 'Exportar PDF con anotaciones'], ['delete', 'Eliminar']], value: 'open'
+      options: [['open', 'Abrir'], ['rename', 'Cambiar el nombre'], ['move', 'Mover a otra carpeta'], ['export', 'Exportar PDF con anotaciones'], ['delete', 'Enviar a la papelera']], value: 'open'
     });
     if (!act) return;
     if (act === 'open') A.openDoc(id);
@@ -288,11 +375,7 @@
       const bytes = doc.hasPdf ? await A.store.getFile(id) : null;
       try { A.download(await A.exportPdf(doc, bytes), doc.name + ' (anotado).pdf'); A.toast('PDF exportado.'); }
       catch (e) { console.error(e); A.toast('No se pudo exportar el PDF.'); }
-    } else if (act === 'delete') {
-      const inDrive = A.auth.signedIn();
-      const ok = await A.dialog({ kind: 'confirm', title: 'Eliminar documento', text: '«' + d.name + '» y sus anotaciones se borrarán de este equipo' + (inDrive ? ' y de tus otros equipos. En Google Drive irá a la papelera, donde podrás recuperarlo durante 30 días.' : '. No se puede deshacer.'), ok: 'Eliminar', danger: true });
-      if (ok) { await A.sync.recordDelete(id); await A.store.deleteDoc(id); A.toast('Documento eliminado.'); refreshLibrary(); changed(); }
-    }
+    } else if (act === 'delete') toTrash([id]);
   }
 
   function bindLibrary() {
@@ -308,14 +391,36 @@
         return;
       }
       const b = e.target.closest('[data-folder]');
-      if (b) { L.folder = b.dataset.folder; renderFolders(); renderDocs(); }
+      if (b) { L.folder = b.dataset.folder; L.sel.clear(); L.selecting = false; renderFolders(); renderDocs(); }
     };
     $('#doc-grid').onclick = (e) => {
+      const pick = e.target.closest('[data-pick]');
+      if (pick) { e.stopPropagation(); togglePick(pick.dataset.pick); return; }
       const more = e.target.closest('[data-more]');
       if (more) { e.stopPropagation(); docMenu(more.dataset.more); return; }
       const d = e.target.closest('.doc');
-      if (d) A.openDoc(d.dataset.id);
+      if (!d) return;
+      if (L.sel.size || L.selecting) togglePick(d.dataset.id);
+      else if (L.folder === '__trash') docMenu(d.dataset.id);
+      else A.openDoc(d.dataset.id);
     };
+    $('#btn-select').onclick = () => { L.selecting = true; $('#doc-grid').classList.add('selecting'); $('#btn-select').classList.add('hidden'); renderSelBar(); };
+    $('#sel-close').onclick = clearSelection;
+    $('#sel-all').onclick = () => {
+      const docs = visibleDocs();
+      if (docs.every((d) => L.sel.has(d.id))) L.sel.clear(); else docs.forEach((d) => L.sel.add(d.id));
+      renderDocs();
+    };
+    $('#sel-move').onclick = moveSelected;
+    $('#sel-restore').onclick = async () => { const ids = [...L.sel]; L.sel.clear(); L.selecting = false; await restore(ids); };
+    $('#sel-delete').onclick = async () => {
+      const ids = [...L.sel];
+      if (!ids.length) return;
+      if (L.folder === '__trash') { if (await purgeAsk(ids)) { L.sel.clear(); L.selecting = false; renderDocs(); } return; }
+      L.sel.clear(); L.selecting = false; await toTrash(ids);
+    };
+    $('#btn-empty-trash').onclick = async () => { if (L.trash.length) await purgeAsk(L.trash.map((d) => d.id)); };
+    window.addEventListener('keydown', (e) => { if (A.view === 'library' && e.key === 'Escape' && (L.sel.size || L.selecting)) clearSelection(); });
     $('#doc-grid').onkeydown = (e) => { if (e.key === 'Enter') { const d = e.target.closest('.doc'); if (d) A.openDoc(d.dataset.id); } };
     // arrastrar y soltar PDF en la ventana
     let dragDepth = 0;

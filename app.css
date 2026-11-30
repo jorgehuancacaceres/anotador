@@ -75,6 +75,21 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .doc .mt{font-size:12px;color:var(--muted)}
 .doc .more{position:absolute;top:6px;right:6px;width:34px;height:34px;border-radius:8px;border:1px solid var(--line);background:rgba(255,255,255,.92);display:flex;align-items:center;justify-content:center}
 .doc .more svg{width:18px;height:18px}
+/* selección múltiple */
+.doc .pick{position:absolute;top:6px;left:6px;width:30px;height:30px;border-radius:8px;border:2px solid #fff;background:rgba(17,24,39,.28);box-shadow:0 1px 3px rgba(0,0,0,.25);display:flex;align-items:center;justify-content:center;opacity:0;transition:opacity .12s;padding:0}
+.doc .pick svg{width:18px;height:18px;stroke:#fff;stroke-width:3;opacity:0}
+.doc:hover .pick,.doc-grid.selecting .pick,.doc .pick:focus-visible{opacity:1}
+.doc.picked .pick{background:var(--accent);border-color:var(--accent)}
+.doc.picked .pick svg{opacity:1}
+.doc.picked .th{outline:3px solid var(--accent);outline-offset:2px}
+.doc-grid.selecting .more{display:none}
+@media (hover:none){.doc .pick{opacity:.9}}
+.sel-bar{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:8px 12px;margin:-4px 0 16px;box-shadow:0 4px 14px rgba(0,0,0,.06)}
+.sel-bar .btn:disabled{opacity:.45}
+.lib-head{align-items:center}
+.fspacer{flex:1;min-height:12px}
+.folder.trash{color:var(--muted)}
+.folder.trash.active{color:var(--accent)}
 .empty{max-width:420px;margin:60px auto;text-align:center;color:var(--muted);line-height:1.5}
 body.dragging .lib-main{outline:3px dashed var(--accent);outline-offset:-10px}
 
@@ -183,6 +198,13 @@ body.dragging .lib-main{outline:3px dashed var(--accent);outline-offset:-10px}
   .ins-body{flex-direction:column;overflow:auto}
   .ins-left{overflow:visible}
   .ins-right{width:auto;border-left:0;border-top:1px solid #E3E6EB;overflow:visible}
+}
+@media (max-width: 980px){
+  #btn-new-notebook span{display:none}
+  #btn-new-notebook{padding:0 10px}
+  .search{flex-basis:200px;min-width:120px}
+  .lib-head{flex-wrap:wrap;row-gap:2px}
+  #lib-sub{order:5;flex-basis:100%;font-size:13px}
 }
 @media (max-width: 760px){
   .thumbs{display:none}

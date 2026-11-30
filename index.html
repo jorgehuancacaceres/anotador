@@ -18,7 +18,7 @@
     <label class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="lib-search" type="search" placeholder="Buscar documentos"></label>
     <div class="grow"></div>
     <span class="chip ok" id="lib-status"><svg viewBox="0 0 24 24"><path d="M5 12l4 4 10-10"/></svg><span>Guardado en este equipo</span></span>
-    <button class="btn" id="btn-new-notebook"><svg viewBox="0 0 24 24"><path d="M6 3h12v18H6z"/><path d="M9 7h6M9 11h6"/></svg><span>Cuaderno nuevo</span></button>
+    <button class="btn" id="btn-new-notebook" title="Cuaderno nuevo"><svg viewBox="0 0 24 24"><path d="M6 3h12v18H6z"/><path d="M9 7h6M9 11h6"/></svg><span>Cuaderno nuevo</span></button>
     <button class="btn primary" id="btn-import"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>Importar PDF</span></button>
     <button class="icon btn-fs" title="Pantalla completa" aria-label="Pantalla completa"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
     <button class="btn account" id="btn-account"><span>Conectar con Drive</span></button>
@@ -26,7 +26,16 @@
   <div class="lib-body">
     <nav class="folders" id="folders"></nav>
     <main class="lib-main">
-      <div class="lib-head"><h1 id="lib-title">Recientes</h1><span class="muted">Ordenado por última edición</span></div>
+      <div class="lib-head"><h1 id="lib-title">Recientes</h1><span class="muted" id="lib-sub">Ordenado por última edición</span><div class="grow"></div><button class="btn hidden" id="btn-select">Seleccionar</button><button class="btn hidden" id="btn-empty-trash">Vaciar papelera</button></div>
+      <div class="sel-bar hidden" id="sel-bar">
+        <button class="icon" id="sel-close" title="Cancelar la selección" aria-label="Cancelar la selección"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        <b id="sel-count">0 seleccionados</b>
+        <button class="linklike" id="sel-all">Seleccionar todo</button>
+        <div class="grow"></div>
+        <button class="btn" id="sel-move"><svg viewBox="0 0 24 24"><path d="M3 6h6l2 2h10v11H3z"/></svg><span>Mover a carpeta</span></button>
+        <button class="btn" id="sel-restore"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 108-8H8"/><path d="M8 1L5 4l3 3"/></svg><span>Restaurar</span></button>
+        <button class="btn danger" id="sel-delete"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg><span>Eliminar</span></button>
+      </div>
       <div class="sync-banner hidden" id="sync-banner">
         <svg viewBox="0 0 24 24"><path d="M7 18h10a4 4 0 00.6-7.95A6 6 0 006.2 9.1 4.5 4.5 0 007 18z"/></svg>
         <div class="txt"><b>Guarda tus documentos en tu Google Drive</b><span>Así los tendrás en la PC y en la tableta, y no se pierden si cambias de equipo.</span></div>
