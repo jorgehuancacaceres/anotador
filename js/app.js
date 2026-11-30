@@ -316,7 +316,6 @@
     const view = new P.DocsView(P.ViewId.DOCS).setMimeTypes('application/pdf').setIncludeFolders(true).setSelectFolderEnabled(false).setMode(P.DocsViewMode.LIST);
     const b = new P.PickerBuilder()
       .addView(view)
-      .addView(new P.DocsView(P.ViewId.RECENTLY_PICKED).setMimeTypes('application/pdf'))
       .enableFeature(P.Feature.MULTISELECT_ENABLED)
       .setOAuthToken(A.auth.token())
       .setAppId(A.CONFIG.googleAppId)
