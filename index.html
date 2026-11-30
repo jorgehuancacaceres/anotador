@@ -34,7 +34,7 @@
   <div class="lib-body">
     <nav class="folders" id="folders"></nav>
     <main class="lib-main">
-      <div class="lib-head"><h1 id="lib-title">Recientes</h1><span class="muted" id="lib-sub">Ordenado por última edición</span><div class="grow"></div><button class="btn hidden" id="btn-select">Seleccionar</button><button class="btn hidden" id="btn-empty-trash">Vaciar papelera</button></div>
+      <div class="lib-head"><h1 id="lib-title">Recientes</h1><span class="muted" id="lib-sub">Ordenado por última edición</span><div class="grow"></div><button class="btn hidden" id="btn-new-sub"><svg viewBox="0 0 24 24"><path d="M3 6h6l2 2h10v11H3z"/><path d="M12 11v5M9.5 13.5h5"/></svg><span>Nueva subcarpeta</span></button><button class="btn hidden" id="btn-select">Seleccionar</button><button class="btn hidden" id="btn-empty-trash">Vaciar papelera</button></div>
       <div class="sel-bar hidden" id="sel-bar">
         <button class="icon" id="sel-close" title="Cancelar la selección" aria-label="Cancelar la selección"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
         <b id="sel-count">0 seleccionados</b>
@@ -50,6 +50,7 @@
         <button class="btn primary" id="banner-connect">Conectar con Drive</button>
         <button class="icon" id="banner-close" title="Ahora no" aria-label="Ahora no"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
       </div>
+      <div class="sub-grid hidden" id="sub-grid"></div>
       <div class="doc-grid" id="doc-grid"></div>
       <div class="empty hidden" id="lib-empty">
         <p><b>Aún no hay documentos aquí.</b></p>

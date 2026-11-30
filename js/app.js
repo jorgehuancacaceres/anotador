@@ -162,17 +162,57 @@
     L.trash = all.filter((d) => d.trashed).sort((a, b) => b.trashed - a.trashed);
     L.folders = await A.store.getMeta('folders', []);
     for (const d of L.docs) if (d.folder && !L.folders.includes(d.folder)) L.folders.push(d.folder);
+    // Toda subcarpeta necesita a sus carpetas superiores en la lista
+    for (const f of L.folders.slice()) for (let p = parentOf(f); p; p = parentOf(p)) if (!L.folders.includes(p)) L.folders.push(p);
     for (const id of [...L.sel]) if (!all.some((d) => d.id === id)) L.sel.delete(id);
     renderFolders(); renderDocs();
   }
 
+  /* ---------- carpetas y subcarpetas: la ruta usa «/» («5.° A/Semana 1») ---------- */
+  const SEP = '/';
+  function parentOf(p) { const i = (p || '').lastIndexOf(SEP); return i > 0 ? p.slice(0, i) : ''; }
+  function baseOf(p) { return (p || '').slice((p || '').lastIndexOf(SEP) + 1); }
+  function depthOf(p) { return p ? p.split(SEP).length - 1 : 0; }
+  function childrenOf(p) { return L.folders.filter((f) => parentOf(f) === p); }
+  function isUnder(f, p) { return f === p || f.startsWith(p + SEP); }
+  function pathLabel(p) { return p ? p.split(SEP).join(' › ') : 'Sin carpeta'; }
+  function folderTree() { const out = []; const walk = (p) => { for (const f of childrenOf(p)) { out.push(f); walk(f); } }; walk(''); return out; }
+  const OPEN_KEY = 'anotador.openFolders';
+  let openSet; try { openSet = new Set(JSON.parse(localStorage.getItem(OPEN_KEY)) || []); } catch (e) { openSet = new Set(); }
+  function saveOpen() { try { localStorage.setItem(OPEN_KEY, JSON.stringify([...openSet])); } catch (e) { /* nada */ } }
+  function goFolder(f) {
+    L.folder = f; L.sel.clear(); L.selecting = false;
+    if (f && f !== '__all' && f !== '__trash') { for (let p = parentOf(f); p; p = parentOf(p)) openSet.add(p); saveOpen(); }
+    renderFolders(); renderDocs();
+  }
+  async function newFolder(parent) {
+    const n = await A.dialog({ kind: 'prompt', title: parent ? 'Nueva subcarpeta' : 'Nueva carpeta', text: parent ? 'Dentro de «' + pathLabel(parent) + '». Nombre:' : 'Nombre de la carpeta', value: '' });
+    const name = (n || '').trim().replace(/\//g, '-');
+    if (!name) return;
+    const path = parent ? parent + SEP + name : name;
+    if (L.folders.includes(path)) { A.toast('Ya existe una carpeta con ese nombre.'); goFolder(path); return; }
+    L.folders.push(path); await A.store.setMeta('folders', L.folders);
+    if (parent) { openSet.add(parent); saveOpen(); }
+    goFolder(path); changed();
+  }
+  function folderOptions() { return [['', 'Sin carpeta']].concat(folderTree().map((f) => [f, pathLabel(f)])); }
+
   function renderFolders() {
     const nav = $('#folders');
-    const count = (f) => L.docs.filter((d) => d.folder === f).length;
+    const count = (f) => L.docs.filter((d) => d.folder && isUnder(d.folder, f)).length;
     let h = '<div class="fcap">CARPETAS</div>';
-    const item = (key, label, n, icon) => `<button class="folder${L.folder === key ? ' active' : ''}${key === '__trash' ? ' trash' : ''}" data-folder="${A.esc(key)}">${icon || '<svg viewBox="0 0 24 24"><path d="M3 6h6l2 2h10v11H3z"/></svg>'}<span>${A.esc(label)}</span><span class="n">${n === '' ? '' : n}</span></button>`;
+    const FOLDER_SVG = '<svg viewBox="0 0 24 24"><path d="M3 6h6l2 2h10v11H3z"/></svg>';
+    const item = (key, label, n, icon, depth, tog) => `<button class="folder${L.folder === key ? ' active' : ''}${key === '__trash' ? ' trash' : ''}" data-folder="${A.esc(key)}"${depth ? ` style="padding-left:${12 + depth * 18}px"` : ''}>${tog || ''}${icon || FOLDER_SVG}<span class="fn">${A.esc(label)}</span><span class="n">${n === '' ? '' : n}</span></button>`;
     h += item('__all', 'Recientes', '');
-    for (const f of L.folders) h += item(f, f, count(f));
+    const walk = (p) => {
+      for (const f of childrenOf(p)) {
+        const kids = childrenOf(f).length > 0, open = openSet.has(f);
+        const tog = kids ? `<span class="ftog${open ? ' open' : ''}" data-toggle="${A.esc(f)}" role="button" aria-label="${open ? 'Ocultar' : 'Mostrar'} subcarpetas"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></span>` : '<span class="ftog none"></span>';
+        h += item(f, baseOf(f), count(f), '', depthOf(f), tog);
+        if (kids && open) walk(f);
+      }
+    };
+    walk('');
     if (L.docs.some((d) => !d.folder)) h += item('', 'Sin carpeta', count(''));
     h += '<button class="folder add" id="btn-new-folder"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>Nueva carpeta</span></button>';
     h += '<div class="fspacer"></div>' + item('__trash', 'Papelera', L.trash.length || '', TRASH_ICON);
@@ -181,7 +221,7 @@
 
   function visibleDocs() {
     const q = L.query.trim().toLowerCase();
-    let docs = L.folder === '__trash' ? L.trash : L.folder === '__all' ? L.docs : L.docs.filter((d) => d.folder === L.folder);
+    let docs = L.folder === '__trash' ? L.trash : L.folder === '__all' ? L.docs : L.docs.filter((d) => (d.folder || '') === L.folder);
     if (q) docs = docs.filter((d) => d.name.toLowerCase().includes(q));
     return docs;
   }
@@ -189,7 +229,16 @@
   function renderDocs() {
     const docs = visibleDocs();
     const inTrash = L.folder === '__trash';
-    $('#lib-title').textContent = inTrash ? 'Papelera' : L.folder === '__all' ? 'Recientes' : (L.folder || 'Sin carpeta');
+    const realFolder = !inTrash && L.folder !== '__all' && L.folder !== '';
+    if (realFolder) {
+      const parts = L.folder.split(SEP);
+      $('#lib-title').innerHTML = parts.map((p, i) => i < parts.length - 1 ? `<button class="crumb" data-folder="${A.esc(parts.slice(0, i + 1).join(SEP))}">${A.esc(p)}</button><span class="crumb-sep">›</span>` : `<span>${A.esc(p)}</span>`).join('');
+    } else $('#lib-title').textContent = inTrash ? 'Papelera' : L.folder === '__all' ? 'Recientes' : 'Sin carpeta';
+    $('#btn-new-sub').classList.toggle('hidden', !realFolder);
+    const subs = realFolder && !L.query.trim() ? childrenOf(L.folder) : [];
+    const sg = $('#sub-grid');
+    sg.classList.toggle('hidden', !subs.length);
+    sg.innerHTML = subs.map((f) => { const n = L.docs.filter((d) => d.folder && isUnder(d.folder, f)).length; return `<button class="subf" data-folder="${A.esc(f)}"><svg viewBox="0 0 24 24"><path d="M3 6h6l2 2h10v11H3z"/></svg><span class="fn">${A.esc(baseOf(f))}</span><span class="n">${n}</span></button>`; }).join('');
     $('#lib-sub').textContent = inTrash ? 'Los documentos se eliminan definitivamente después de ' + TRASH_DAYS + ' días' : 'Ordenado por última edición';
     $('#btn-empty-trash').classList.toggle('hidden', !inTrash || !L.trash.length);
     $('#btn-select').classList.toggle('hidden', !docs.length || L.sel.size > 0);
@@ -204,7 +253,7 @@
         <button class="more" data-more="${d.id}" aria-label="Opciones de ${A.esc(d.name)}"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button>
       </div>`).join('');
     const empty = $('#lib-empty');
-    empty.classList.toggle('hidden', docs.length > 0);
+    empty.classList.toggle('hidden', docs.length > 0 || subs.length > 0);
     empty.innerHTML = inTrash ? '<p><b>La papelera está vacía.</b></p>' : '<p><b>Aún no hay documentos aquí.</b></p><p>Importa un PDF o arrástralo a esta ventana. También puedes crear un cuaderno en blanco.</p>';
     renderSelBar();
   }
@@ -233,7 +282,7 @@
 
   async function moveSelected() {
     const ids = [...L.sel];
-    const opts = [['', 'Sin carpeta']].concat(L.folders.map((f) => [f, f]));
+    const opts = folderOptions();
     const f = await A.dialog({ kind: 'choose', title: 'Mover ' + (ids.length === 1 ? '1 documento' : ids.length + ' documentos'), text: '¿A qué carpeta?', options: opts, value: L.folder !== '__all' && L.folder !== '__trash' ? L.folder : '' });
     if (f === null) return;
     for (const id of ids) { const doc = await A.store.getDoc(id); if (doc && (doc.folder || '') !== f) { doc.folder = f; await A.store.putDoc(doc); } }
@@ -374,7 +423,7 @@
     const ins = A.S.insert;
     const now = Date.now();
     const doc = {
-      id: A.uid(), name: name.trim() || 'Cuaderno sin título', folder: L.folder === '__all' ? '' : L.folder,
+      id: A.uid(), name: name.trim() || 'Cuaderno sin título', folder: L.folder === '__all' || L.folder === '__trash' ? '' : L.folder,
       pages: [{ id: A.uid(), kind: 'tpl', tpl: ins.tpl === 'same' ? 'grid' : ins.tpl, paper: ins.paper, sp: ins.sp, ...A.tplSize(ins.tpl) }],
       ann: {}, hasPdf: false, createdAt: now, updatedAt: now, thumb: ''
     };
@@ -428,7 +477,7 @@
       const n = await A.dialog({ kind: 'prompt', title: 'Cambiar el nombre', value: d.name });
       if (n && n.trim()) { const doc = await A.store.getDoc(id); doc.name = n.trim(); doc.updatedAt = Date.now(); await A.store.putDoc(doc); refreshLibrary(); changed(); }
     } else if (act === 'move') {
-      const opts = [['', 'Sin carpeta']].concat(L.folders.map((f) => [f, f]));
+      const opts = folderOptions();
       const f = await A.dialog({ kind: 'choose', title: 'Mover a carpeta', options: opts, value: d.folder });
       if (f !== null) { const doc = await A.store.getDoc(id); doc.folder = f; await A.store.putDoc(doc); refreshLibrary(); changed(); }
     } else if (act === 'export') {
@@ -454,14 +503,15 @@
     $('#lib-search').oninput = (e) => { L.query = e.target.value; renderDocs(); };
     $('#folders').onclick = async (e) => {
       const add = e.target.closest('#btn-new-folder');
-      if (add) {
-        const n = await A.dialog({ kind: 'prompt', title: 'Nueva carpeta', text: 'Nombre de la carpeta', value: '' });
-        if (n && n.trim() && !L.folders.includes(n.trim())) { L.folders.push(n.trim()); await A.store.setMeta('folders', L.folders); L.folder = n.trim(); renderFolders(); renderDocs(); changed(); }
-        return;
-      }
+      if (add) { newFolder(''); return; }
+      const tg = e.target.closest('[data-toggle]');
+      if (tg) { e.stopPropagation(); const f = tg.dataset.toggle; if (openSet.has(f)) openSet.delete(f); else openSet.add(f); saveOpen(); renderFolders(); return; }
       const b = e.target.closest('[data-folder]');
-      if (b) { L.folder = b.dataset.folder; L.sel.clear(); L.selecting = false; renderFolders(); renderDocs(); }
+      if (b) goFolder(b.dataset.folder);
     };
+    $('#btn-new-sub').onclick = () => newFolder(L.folder);
+    $('#sub-grid').onclick = (e) => { const b = e.target.closest('[data-folder]'); if (b) goFolder(b.dataset.folder); };
+    $('#lib-title').onclick = (e) => { const b = e.target.closest('[data-folder]'); if (b) goFolder(b.dataset.folder); };
     $('#doc-grid').onclick = (e) => {
       const pick = e.target.closest('[data-pick]');
       if (pick) { e.stopPropagation(); togglePick(pick.dataset.pick); return; }
