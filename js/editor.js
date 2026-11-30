@@ -15,10 +15,12 @@
     return def.map(([c, n], i) => { const v = saved[i]; return v && v.toLowerCase() !== c.toLowerCase() ? [v, 'Color personalizado ' + (i + 1)] : [c, n]; });
   }
   function palSet(kind, i, hex) {
-    const all = palStore(); const cur = palOf(kind).map((x) => x[0]); cur[i] = hex; all[kind] = cur;
+    const all = palStore(); const cur = palOf(kind).map((x) => x[0]); cur[i] = hex; all[kind] = cur; all.t = Date.now();
     try { localStorage.setItem(PAL_KEY, JSON.stringify(all)); } catch (e) { /* nada */ }
+    if (A.sync) A.sync.schedule();
   }
-  function palReset(kind) { const all = palStore(); delete all[kind]; try { localStorage.setItem(PAL_KEY, JSON.stringify(all)); } catch (e) { /* nada */ } }
+  function palReset(kind) { const all = palStore(); delete all[kind]; all.t = Date.now(); try { localStorage.setItem(PAL_KEY, JSON.stringify(all)); } catch (e) { /* nada */ } if (A.sync) A.sync.schedule(); }
+  A.onPaletteSync = () => { if (A.view === 'editor') renderPanel(); };
   const palEdited = (kind) => palOf(kind).some(([c], i) => c !== (kind === 'hl' ? HLS : INK)[i][0]);
   const penBtnSeen = () => { try { return localStorage.getItem('anotador.penBtn') === '1'; } catch (e) { return false; } };
   const FILLS = [['none', 'Sin relleno'], ['#FEF3C7', 'Amarillo claro'], ['#DBEAFE', 'Azul claro'], ['#DCFCE7', 'Verde claro'], ['#FCE7F3', 'Rosado claro'], ['#E5E7EB', 'Gris claro']];

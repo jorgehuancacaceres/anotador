@@ -227,11 +227,16 @@
     const st = await A.store.getMeta(key, null);
     const folders = await A.store.getMeta('folders', []);
     const tpls = await A.store.getMeta('customTemplates', []);
-    let rFolders = [], rTpls = [], rIds = [];
+    let rFolders = [], rTpls = [], rIds = [], rPal = null;
     if (file && (!st || st.version !== file.version)) {
       const p = await download(file.id, false);
-      rFolders = p.folders || []; rTpls = (p.templates || []).filter((t) => t && t.id); rIds = rTpls.map((t) => t.id);
-    } else if (file) { rFolders = st.folders || []; rIds = st.tplIds || []; }
+      rFolders = p.folders || []; rTpls = (p.templates || []).filter((t) => t && t.id); rIds = rTpls.map((t) => t.id); rPal = p.palette || null;
+    } else if (file) { rFolders = st.folders || []; rIds = st.tplIds || []; rPal = st.palette || null; }
+    // Paletas de colores: gana la última modificada (en cualquier equipo).
+    let lPal = null; try { lPal = JSON.parse(localStorage.getItem('anotador.palette')); } catch (e) { /* nada */ }
+    const lt = (lPal && lPal.t) || 0, rt = (rPal && rPal.t) || 0;
+    let mPal = lPal && lt >= rt ? lPal : rPal;
+    if (rPal && rt > lt) { try { localStorage.setItem('anotador.palette', JSON.stringify(rPal)); } catch (e) { /* nada */ } if (A.onPaletteSync) A.onPaletteSync(); }
     const mFolders = Array.from(new Set(folders.concat(rFolders)));
     const have = new Set(tpls.map((t) => t.id));
     const mTpls = tpls.concat(rTpls.filter((t) => !have.has(t.id)));
@@ -241,12 +246,12 @@
     const sameSet = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
     const mIds = mTpls.map((t) => t.id);
     let version = file ? file.version : null;
-    if (!file || !sameSet(mFolders, rFolders) || !sameSet(mIds, rIds)) {
-      const body = { format: 'anotador-library', v: 1, folders: mFolders, templates: mTpls };
+    if (!file || !sameSet(mFolders, rFolders) || !sameSet(mIds, rIds) || ((mPal && mPal.t) || 0) !== rt) {
+      const body = { format: 'anotador-library', v: 1, folders: mFolders, templates: mTpls, palette: mPal || null };
       const res = file ? await updateJson(file.id, {}, body) : await createJson({ name: 'Anotador · biblioteca.json', parents: [root], mimeType: 'application/json', appProperties: { anotadorKind: 'library' } }, body);
       version = res.version;
     }
-    await A.store.setMeta(key, { version, folders: mFolders, tplIds: mIds });
+    await A.store.setMeta(key, { version, folders: mFolders, tplIds: mIds, palette: mPal || null });
     return changedLocal;
   }
 
