@@ -479,21 +479,18 @@
     return id;
   };
 
-  async function newNotebook() {
-    const name = await A.dialog({ kind: 'prompt', title: 'Cuaderno nuevo', text: 'Nombre del cuaderno', value: 'Cuaderno sin título', ok: 'Crear' });
-    if (name === null) return;
-    const ins = A.S.insert;
+  function newNotebook() { A.openNewNotebook(); }
+  A.createNotebook = async function (name, pages) {
     const now = Date.now();
     const doc = {
-      id: A.uid(), name: name.trim() || 'Cuaderno sin título', folder: L.folder === '__all' || L.folder === '__trash' ? '' : L.folder,
-      pages: [{ id: A.uid(), kind: 'tpl', tpl: ins.tpl === 'same' ? 'grid' : ins.tpl, paper: ins.paper, sp: ins.sp, ...A.tplSize(ins.tpl) }],
-      ann: {}, hasPdf: false, createdAt: now, updatedAt: now, thumb: ''
+      id: A.uid(), name: (name || '').trim() || 'Cuaderno sin título', folder: L.folder === '__all' || L.folder === '__trash' ? '' : L.folder,
+      pages, ann: {}, hasPdf: false, createdAt: now, updatedAt: now, thumb: ''
     };
     doc.thumb = await A.makeThumb(doc, null);
     await A.store.putDoc(doc);
     changed();
     A.openDoc(doc.id);
-  }
+  };
 
   /* Miniatura de la primera página (imagen JPEG) */
   A.makeThumb = async function (doc, pdf, renderInk) {

@@ -1,5 +1,5 @@
 /* Anotador — funciona sin conexión: guarda la app en caché y la actualiza cuando hay red. */
-const CACHE = 'anotador-v20';
+const CACHE = 'anotador-v21';
 const FILES = ['./', './index.html', './app.css', './manifest.webmanifest',
   './lib/pdf.min.js', './lib/pdf.worker.min.js', './lib/pdf-lib.min.js',
   './js/config.js', './js/store.js', './js/auth.js', './js/sync.js', './js/templates.js', './js/ink.js', './js/export.js', './js/editor.js', './js/app.js',

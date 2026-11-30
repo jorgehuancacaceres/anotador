@@ -1195,20 +1195,30 @@
   }
 
   /* ================= insertar página ================= */
-  const INS = { tpl: 'grid', pos: 'after', paper: '#FFFFFF', sp: 'm', count: 1, ann: true };
+  const INS = { mode: 'insert', tpl: 'grid', pos: 'after', paper: '#FFFFFF', sp: 'm', count: 1, ann: true };
   function openInsert() {
     if (E.ptr) cancelPointer();
-    Object.assign(INS, { tpl: S().insert.tpl, paper: S().insert.paper, sp: S().insert.sp, count: 1, pos: 'after', ann: true });
+    Object.assign(INS, { mode: 'insert', tpl: S().insert.tpl, paper: S().insert.paper, sp: S().insert.sp, count: 1, pos: 'after', ann: true });
     renderInsert();
     $('#dlg-insert').classList.remove('hidden');
   }
+  /* Cuaderno nuevo: la misma ventana de diseños, con nombre y cantidad de páginas */
+  A.openNewNotebook = function () {
+    const t = S().insert.tpl;
+    Object.assign(INS, { mode: 'new', tpl: !t || t === 'same' ? 'grid' : t, paper: S().insert.paper, sp: S().insert.sp, count: 1, pos: 'end', ann: false });
+    if (INS.tpl.startsWith('custom:') && !(A.customTemplates || []).some((x) => 'custom:' + x.id === INS.tpl)) INS.tpl = 'grid';
+    $('#nb-name').value = 'Cuaderno sin título';
+    renderInsert();
+    $('#dlg-insert').classList.remove('hidden');
+    setTimeout(() => { const i = $('#nb-name'); i.focus(); i.select(); }, 40);
+  };
   function tplPage(tpl) {
     if (tpl === 'same') {
       const cur = E.doc.pages[E.cur];
       return { ...cur };
     }
     // Mismo tamaño que la hoja actual. Los diseños propios conservan su orientación.
-    const cur = E.doc.pages[E.cur] || A.PAGE_A4;
+    const cur = (E.doc && E.doc.pages[E.cur]) || A.PAGE_A4;
     let w = cur.w || A.PAGE_A4.w, h = cur.h || A.PAGE_A4.h;
     if (tpl.startsWith('custom:')) {
       const img = A.customImages && A.customImages[tpl.slice(7)];
@@ -1238,7 +1248,12 @@
   function renderInsert() {
     const tile = (key, name, del) => `<button class="tpl${INS.tpl === key ? ' on' : ''}" data-tpl="${A.esc(key)}"><span class="thumb"><canvas></canvas></span><span>${A.esc(name)}</span>${del ? `<span class="tdel" role="button" data-deltpl="${A.esc(del)}" title="Eliminar diseño" aria-label="Eliminar diseño">×</span>` : ''}</button>`;
     $('#tpl-grid').innerHTML = A.TEMPLATES.map(([k, n]) => tile(k, n)).join('');
-    $('#tpl-other').innerHTML = tile('same', 'Igual a la actual') + (A.customTemplates || []).map((t) => tile('custom:' + t.id, t.name, t.id)).join('') +
+    const isNew = INS.mode === 'new';
+    $('#ins-title').textContent = isNew ? 'Cuaderno nuevo' : 'Insertar página';
+    $('#ins-sub').textContent = isNew ? 'Elige el diseño de las hojas y cuántas tendrá' : 'Elige el diseño de la hoja nueva';
+    $('#opt-name').classList.toggle('hidden', !isNew);
+    $('#opt-pos').classList.toggle('hidden', isNew);
+    $('#tpl-other').innerHTML = (isNew ? '' : tile('same', 'Igual a la actual')) + (A.customTemplates || []).map((t) => tile('custom:' + t.id, t.name, t.id)).join('') +
       '<button class="tpl" data-act="newtpl"><span class="newtpl"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Importar diseño desde PDF o imagen</span><span>Nuevo diseño</span></button>';
     $$('#dlg-insert .tpl[data-tpl]').forEach((b) => {
       const k = b.dataset.tpl;
@@ -1256,7 +1271,8 @@
     $('#sw-paper').innerHTML = A.PAPERS.map(([c, n]) => `<button class="sw${INS.paper === c ? ' on' : ''}" style="background:${c}" data-paper="${c}" title="${n}" aria-label="${n}"></button>`).join('');
     $('#seg-sp').innerHTML = A.SPACING_LABELS.map(([v, l]) => `<button class="${INS.sp === v ? 'on' : ''}" data-sp="${v}">${l}</button>`).join('');
     $('#cnt').textContent = INS.count;
-    $('#btn-do-insert').textContent = INS.count === 1 ? 'Insertar 1 página' : 'Insertar ' + INS.count + ' páginas';
+    $('#btn-do-insert').textContent = isNew ? (INS.count === 1 ? 'Crear cuaderno (1 página)' : 'Crear cuaderno (' + INS.count + ' páginas)')
+      : INS.count === 1 ? 'Insertar 1 página' : 'Insertar ' + INS.count + ' páginas';
   }
   function onInsertClick(e) {
     const del = e.target.closest('[data-deltpl]');
@@ -1270,12 +1286,18 @@
     else if (t.dataset.paper) { INS.paper = t.dataset.paper; renderInsert(); }
     else if (t.dataset.sp) { INS.sp = t.dataset.sp; renderInsert(); }
     else if (t.id === 'cnt-minus') { INS.count = Math.max(1, INS.count - 1); renderInsert(); }
-    else if (t.id === 'cnt-plus') { INS.count = Math.min(30, INS.count + 1); renderInsert(); }
+    else if (t.id === 'cnt-plus') { INS.count = Math.min(INS.mode === 'new' ? 200 : 30, INS.count + 1); renderInsert(); }
     else if (t.id === 'btn-do-insert') doInsert();
   }
   function doInsert() {
     $('#dlg-insert').classList.add('hidden');
     if ($('#chk-default').checked) { S().insert = { tpl: INS.tpl, paper: INS.paper, sp: INS.sp }; A.saveSettings(); }
+    if (INS.mode === 'new') {
+      const pages = [];
+      for (let k = 0; k < INS.count; k++) pages.push({ ...tplPage(INS.tpl), id: A.uid() });
+      A.createNotebook($('#nb-name').value, pages);
+      return;
+    }
     const before = snapshotPages();
     const pages = E.doc.pages.slice();
     const ann = Object.assign({}, E.doc.ann);
@@ -1573,6 +1595,8 @@
       if (n && n.trim()) { E.doc.name = n.trim(); $('#doc-name').textContent = E.doc.name; dirty(); }
     };
     $('#dlg-insert').addEventListener('click', onInsertClick);
+    $('#nb-name').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); doInsert(); } });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && A.view !== 'editor' && !$('#dlg-insert').classList.contains('hidden')) $('#dlg-insert').classList.add('hidden'); });
     $('#chk-ann').onchange = (e) => { INS.ann = e.target.checked; renderInsert(); };
     $('#file-tpl').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) importTemplate(f); };
     $('#dlg-keys').addEventListener('click', (e) => {

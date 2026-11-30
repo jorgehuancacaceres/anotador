@@ -115,7 +115,7 @@
 <!-- ============ DIÁLOGOS ============ -->
 <div class="modal hidden" id="dlg-insert" role="dialog" aria-modal="true" aria-labelledby="ins-title">
   <div class="dialog wide">
-    <div class="dlg-head"><div><h2 id="ins-title">Insertar página</h2><p class="muted">Elige el diseño de la hoja nueva</p></div><button class="icon" data-close aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="dlg-head"><div><h2 id="ins-title">Insertar página</h2><p class="muted" id="ins-sub">Elige el diseño de la hoja nueva</p></div><button class="icon" data-close aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
     <div class="ins-body">
       <div class="ins-left">
         <div class="label-caps">Diseños</div>
@@ -124,11 +124,12 @@
         <div class="tpl-grid" id="tpl-other"></div>
       </div>
       <div class="ins-right">
+        <div id="opt-name" class="hidden"><div class="label">Nombre del cuaderno</div><input type="text" id="nb-name" class="txt-in" maxlength="120"></div>
         <div class="preview-wrap"><canvas id="tpl-preview"></canvas></div>
         <div class="preview-name" id="tpl-name"></div>
         <label class="row-check hidden" id="opt-ann"><span>Incluir mis anotaciones</span><input type="checkbox" id="chk-ann" checked></label>
-        <div class="label">Ubicación</div>
-        <div class="seg" id="seg-pos"></div>
+        <div id="opt-pos"><div class="label">Ubicación</div>
+        <div class="seg" id="seg-pos"></div></div>
         <div id="opt-paper">
           <div class="label">Color del papel</div>
           <div class="swatches" id="sw-paper"></div>
