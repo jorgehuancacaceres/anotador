@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#1D4ED8">
+<title>Anotador</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-128.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+
+<!-- ============ BIBLIOTECA ============ -->
+<section id="library" class="view">
+  <header class="topbar">
+    <div class="brand"><span class="logo"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M9 16l6-6 1.5 1.5-6 6H9z"/></svg></span>Anotador</div>
+    <label class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="lib-search" type="search" placeholder="Buscar documentos"></label>
+    <div class="grow"></div>
+    <span class="chip ok" id="lib-status"><svg viewBox="0 0 24 24"><path d="M5 12l4 4 10-10"/></svg><span>Guardado en este equipo</span></span>
+    <button class="btn" id="btn-new-notebook"><svg viewBox="0 0 24 24"><path d="M6 3h12v18H6z"/><path d="M9 7h6M9 11h6"/></svg><span>Cuaderno nuevo</span></button>
+    <button class="btn primary" id="btn-import"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>Importar PDF</span></button>
+    <button class="btn account" id="btn-account"><span>Conectar con Drive</span></button>
+  </header>
+  <div class="lib-body">
+    <nav class="folders" id="folders"></nav>
+    <main class="lib-main">
+      <div class="lib-head"><h1 id="lib-title">Recientes</h1><span class="muted">Ordenado por última edición</span></div>
+      <div class="sync-banner hidden" id="sync-banner">
+        <svg viewBox="0 0 24 24"><path d="M7 18h10a4 4 0 00.6-7.95A6 6 0 006.2 9.1 4.5 4.5 0 007 18z"/></svg>
+        <div class="txt"><b>Guarda tus documentos en tu Google Drive</b><span>Así los tendrás en la PC y en la tableta, y no se pierden si cambias de equipo.</span></div>
+        <button class="btn primary" id="banner-connect">Conectar con Drive</button>
+        <button class="icon" id="banner-close" title="Ahora no" aria-label="Ahora no"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+      <div class="doc-grid" id="doc-grid"></div>
+      <div class="empty hidden" id="lib-empty">
+        <p><b>Aún no hay documentos aquí.</b></p>
+        <p>Importa un PDF o arrástralo a esta ventana. También puedes crear un cuaderno en blanco.</p>
+      </div>
+    </main>
+  </div>
+</section>
+
+<!-- ============ EDITOR ============ -->
+<section id="editor" class="view hidden">
+  <header class="topbar">
+    <button class="icon" id="btn-back" title="Volver a la biblioteca" aria-label="Volver a la biblioteca"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
+    <div class="doc-title"><button id="doc-name" class="linklike" title="Cambiar el nombre"></button><span class="muted small" id="doc-sub"></span></div>
+    <span class="chip ok" id="save-status"><svg viewBox="0 0 24 24"><path d="M5 12l4 4 10-10"/></svg><span>Guardado</span></span>
+    <div class="grow"></div>
+    <button class="icon" id="btn-undo" title="Deshacer" aria-label="Deshacer"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 010 10h-3"/></svg></button>
+    <button class="icon" id="btn-redo" title="Rehacer" aria-label="Rehacer"><svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H9a5 5 0 000 10h3"/></svg></button>
+    <div class="zoom">
+      <button class="icon" id="btn-zoom-out" title="Alejar" aria-label="Alejar"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+      <button class="linklike" id="btn-zoom-fit" title="Ajustar al ancho">100%</button>
+      <button class="icon" id="btn-zoom-in" title="Acercar" aria-label="Acercar"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+    </div>
+    <span class="muted page-ind" id="page-ind"></span>
+    <button class="icon toggle" id="btn-thumbs" aria-label="Mostrar u ocultar las hojas"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16M17.5 8h1M17.5 12h1M17.5 16h1"/></svg></button>
+    <button class="btn primary" id="btn-export"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 15v5h14v-5"/></svg><span>Exportar PDF</span></button>
+  </header>
+  <div class="ed-body">
+    <nav class="toolbar" id="toolbar">
+      <button class="tool" data-tool="select"><svg viewBox="0 0 24 24"><path d="M5 3l14 7-6 2-2 6z"/></svg><span>Seleccionar</span><kbd></kbd></button>
+      <button class="tool" data-tool="pen"><svg viewBox="0 0 24 24"><path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 6l3 3"/></svg><span>Lápiz</span><kbd></kbd></button>
+      <button class="tool" data-tool="hl"><svg viewBox="0 0 24 24"><path d="M9 14l-3 6h6l1-3"/><path d="M9 14l8-10 4 3-8 10z"/></svg><span>Resaltador</span><kbd></kbd></button>
+      <button class="tool" data-tool="eraser"><svg viewBox="0 0 24 24"><path d="M8 20h12"/><path d="M4 15l9-9 6 6-7 7H8z"/></svg><span>Borrador</span><kbd></kbd></button>
+      <button class="tool" data-tool="shapes"><svg viewBox="0 0 24 24"><rect x="3" y="12" width="8" height="8"/><circle cx="16" cy="8" r="5"/></svg><span>Formas</span><kbd></kbd></button>
+      <div class="sep"></div>
+      <button class="tool" id="btn-insert"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M12 11v6M9 14h6"/></svg><span>Página</span></button>
+      <div class="grow"></div>
+      <button class="tool" id="btn-panel"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg><span id="panel-label">Ocultar panel</span></button>
+      <button class="tool" id="btn-keys"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg><span>Atajos</span></button>
+    </nav>
+    <aside class="panel" id="panel"></aside>
+    <div class="viewport" id="viewport"><div class="pages" id="pages"></div></div>
+    <aside class="thumbs" id="thumbs"></aside>
+  </div>
+  <div class="selmenu hidden" id="selmenu">
+    <button data-act="dup">Duplicar</button>
+    <button data-act="color">Color</button>
+    <button data-act="copy">Copiar</button>
+    <button data-act="del" class="danger">Eliminar</button>
+  </div>
+  <div class="colorpop hidden" id="colorpop"></div>
+  <div class="toast hidden" id="toast"></div>
+</section>
+
+<!-- ============ DIÁLOGOS ============ -->
+<div class="modal hidden" id="dlg-insert" role="dialog" aria-modal="true" aria-labelledby="ins-title">
+  <div class="dialog wide">
+    <div class="dlg-head"><div><h2 id="ins-title">Insertar página</h2><p class="muted">Elige el diseño de la hoja nueva</p></div><button class="icon" data-close aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="ins-body">
+      <div class="ins-left">
+        <div class="label-caps">Diseños</div>
+        <div class="tpl-grid" id="tpl-grid"></div>
+        <div class="label-caps">Otras opciones</div>
+        <div class="tpl-grid" id="tpl-other"></div>
+      </div>
+      <div class="ins-right">
+        <div class="preview-wrap"><canvas id="tpl-preview"></canvas></div>
+        <div class="preview-name" id="tpl-name"></div>
+        <label class="row-check hidden" id="opt-ann"><span>Incluir mis anotaciones</span><input type="checkbox" id="chk-ann" checked></label>
+        <div class="label">Ubicación</div>
+        <div class="seg" id="seg-pos"></div>
+        <div id="opt-paper">
+          <div class="label">Color del papel</div>
+          <div class="swatches" id="sw-paper"></div>
+          <div class="label">Espaciado de líneas o cuadros</div>
+          <div class="seg" id="seg-sp"></div>
+        </div>
+        <div class="row-between"><div class="label">Cantidad de páginas</div><div class="stepper"><button id="cnt-minus" aria-label="Menos">−</button><span id="cnt">1</span><button id="cnt-plus" aria-label="Más">+</button></div></div>
+      </div>
+    </div>
+    <div class="dlg-foot">
+      <label class="check"><input type="checkbox" id="chk-default" checked>Recordar este diseño como predeterminado</label>
+      <div class="grow"></div>
+      <button class="btn" data-close>Cancelar</button>
+      <button class="btn primary" id="btn-do-insert">Insertar 1 página</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal hidden" id="dlg-keys" role="dialog" aria-modal="true" aria-labelledby="keys-title">
+  <div class="dialog">
+    <div class="dlg-head"><div><h2 id="keys-title">Teclas rápidas</h2><p class="muted">Pulsa «Cambiar» y luego la tecla o combinación que quieras usar. «Esc» cancela.</p></div></div>
+    <div class="keys-list" id="keys-list"></div>
+    <div class="dlg-foot"><button class="btn ghost" id="btn-keys-reset">Restablecer</button><div class="grow"></div><button class="btn primary" data-close>Listo</button></div>
+  </div>
+</div>
+
+<div class="modal hidden" id="dlg-generic" role="dialog" aria-modal="true">
+  <div class="dialog small">
+    <div class="dlg-head"><h2 id="gen-title"></h2></div>
+    <div class="gen-body" id="gen-body"></div>
+    <div class="dlg-foot"><div class="grow"></div><button class="btn" id="gen-cancel">Cancelar</button><button class="btn primary" id="gen-ok">Aceptar</button></div>
+  </div>
+</div>
+
+<input type="file" id="file-pdf" accept="application/pdf,.pdf" multiple hidden>
+<input type="file" id="file-tpl" accept="image/png,image/jpeg,application/pdf,.pdf" hidden>
+
+<script src="lib/pdf.min.js"></script>
+<script src="lib/pdf-lib.min.js"></script>
+<script src="js/config.js"></script>
+<script src="js/store.js"></script>
+<script src="js/auth.js"></script>
+<script src="js/templates.js"></script>
+<script src="js/ink.js"></script>
+<script src="js/export.js"></script>
+<script src="js/sync.js"></script>
+<script src="js/editor.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
