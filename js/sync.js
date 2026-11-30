@@ -319,7 +319,9 @@
       const m = e.message || '';
       if (/scope_denied/.test(m)) A.toast('Para sincronizar, marca la casilla que permite a Anotador usar tu Google Drive.', 6000);
       else if (/popup|closed|access_denied|user|canceled|cancelled/i.test(m)) A.toast('No se completó el inicio de sesión.');
-      else A.toast('No se pudo conectar con Google. Revisa tu conexión a internet.', 4000);
+      else if (!navigator.onLine) A.toast('No hay conexión a internet.', 4000);
+      else if (/Authorization page|could not be loaded|redirect/i.test(m)) A.toast('Google no aceptó esta instalación de la extensión. Quítala en chrome://extensions y vuelve a cargarla (ver LEEME.txt).', 9000);
+      else A.toast('No se pudo conectar con Google (' + m.slice(0, 80) + ').', 8000);
       return;
     }
     const prev = await A.store.getMeta('lastAccount', null);
