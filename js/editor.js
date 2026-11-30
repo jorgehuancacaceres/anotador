@@ -126,8 +126,8 @@
     E.doc.pages.forEach((pg, i) => {
       const el = document.createElement('div');
       el.className = 'page';
-      el.innerHTML = '<canvas class="base"></canvas><canvas class="hl"></canvas><canvas class="ink"></canvas><canvas class="live"></canvas><span class="num"></span>';
-      const v = { page: pg, el, base: el.children[0], hl: el.children[1], ink: el.children[2], live: el.children[3], rendered: false, scale: 0, task: 0, visible: false };
+      el.innerHTML = '<canvas class="base"></canvas><canvas class="img"></canvas><canvas class="hl"></canvas><canvas class="ink"></canvas><canvas class="live"></canvas><span class="num"></span>';
+      const v = { page: pg, el, base: el.children[0], img: el.children[1], hl: el.children[2], ink: el.children[3], live: el.children[4], rendered: false, scale: 0, task: 0, visible: false };
       el._v = v;
       el.querySelector('.num').textContent = i + 1;
       host.appendChild(el);
@@ -179,7 +179,7 @@
       }
     } catch (e) { if (token === v.task) console.warn('render', e); return; }
     if (token !== v.task) return;
-    for (const c of [v.base, v.hl, v.ink, v.live]) { c.width = W; c.height = H; }
+    for (const c of [v.base, v.img, v.hl, v.ink, v.live]) { c.width = W; c.height = H; }
     v.base.getContext('2d').drawImage(off, 0, 0);
     v.scale = s; v.rendered = true;
     drawInk(v);
@@ -188,7 +188,7 @@
 
   function maybeFree(v) {
     if (E.views.length < 30) return;
-    for (const c of [v.base, v.hl, v.ink, v.live]) { c.width = 1; c.height = 1; }
+    for (const c of [v.base, v.img, v.hl, v.ink, v.live]) { c.width = 1; c.height = 1; }
     v.rendered = false; v.scale = 0;
   }
 
@@ -199,13 +199,11 @@
   function drawInk(v, hideIds, extra) {
     if (!v.rendered && !v.scale) return;
     const s = v.scale;
-    const hl = v.hl.getContext('2d'), ink = v.ink.getContext('2d');
-    hl.setTransform(1, 0, 0, 1, 0, 0); hl.clearRect(0, 0, v.hl.width, v.hl.height);
-    ink.setTransform(1, 0, 0, 1, 0, 0); ink.clearRect(0, 0, v.ink.width, v.ink.height);
-    hl.setTransform(s, 0, 0, s, 0, 0); ink.setTransform(s, 0, 0, s, 0, 0);
+    const hl = v.hl.getContext('2d'), ink = v.ink.getContext('2d'), im = v.img.getContext('2d');
+    for (const [c, el] of [[hl, v.hl], [ink, v.ink], [im, v.img]]) { c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, el.width, el.height); c.setTransform(s, 0, 0, s, 0, 0); }
     const objs = annOf(v.page.id);
-    A.ink.renderPage(hl, ink, objs, hideIds);
-    if (extra) A.ink.renderPage(hl, ink, extra);
+    A.ink.renderPage(hl, ink, objs, hideIds, im);
+    if (extra) A.ink.renderPage(hl, ink, extra, null, im);
   }
 
   function liveCtx(v) {
@@ -434,7 +432,7 @@
         const res = A.ink.eraseZone(objs, sx, sy, r, hlOnly);
         if (res) { objs = res; changed = true; }
       } else {
-        const keep = objs.filter((o) => (hlOnly && !(o.type === 'stroke' && o.tool === 'hl')) || !A.ink.hit(o, sx, sy, r));
+        const keep = objs.filter((o) => o.type === 'image' || (hlOnly && !(o.type === 'stroke' && o.tool === 'hl')) || !A.ink.hit(o, sx, sy, r));
         if (keep.length !== objs.length) { objs = keep; changed = true; }
       }
     }
@@ -606,7 +604,8 @@
       let ids;
       if (p.mode === 'rect' && p.x === undefined) {
         // toque simple: el objeto más reciente bajo el punto
-        const hit = objs.slice().reverse().find((o) => A.ink.hit(o, p.x0, p.y0, 6 / E.zoom));
+        const rev = objs.slice().reverse(), rr = 6 / E.zoom;
+        const hit = rev.find((o) => o.type !== 'image' && A.ink.hit(o, p.x0, p.y0, rr)) || rev.find((o) => o.type === 'image' && A.ink.hit(o, p.x0, p.y0, rr));
         ids = new Set(hit ? [hit.id] : []);
       } else ids = A.ink.selectIn(objs, sel);
       if (ids.size) setSel(p.v.page.id, ids); else clearSel();
@@ -657,6 +656,8 @@
     const host = $('.ed-body').getBoundingClientRect();
     const pr = v.el.getBoundingClientRect();
     m.classList.remove('hidden');
+    const cb = m.querySelector('[data-act="color"]');
+    if (cb) cb.classList.toggle('hidden', selObjs().every((o) => o.type === 'image'));
     const mw = m.offsetWidth, mh = m.offsetHeight;
     let left = pr.left - host.left + ((E.sel.box.x1 + E.sel.box.x2) / 2) * E.zoom - mw / 2;
     let top = pr.top - host.top + E.sel.box.y1 * E.zoom - mh - 12;
@@ -684,6 +685,7 @@
   function copySel() {
     if (!E.sel) return;
     E.clip = selObjs();
+    try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText('Smart Notes').catch(() => {}); } catch (e) { /* nada */ }
     A.toast(E.clip.length === 1 ? 'Copiado 1 elemento.' : 'Copiados ' + E.clip.length + ' elementos.');
   }
   function paste() {
@@ -697,10 +699,114 @@
     setAnn(pid, annOf(pid).concat(copies));
     setSel(pid, new Set(copies.map((o) => o.id)));
   }
+  /* ================= imágenes (portapapeles o archivo) ================= */
+  const IMG_MAX = 1600;
+  function loadBitmap(blob) {
+    return new Promise((res, rej) => {
+      const url = URL.createObjectURL(blob);
+      const im = new Image();
+      im.onload = () => { URL.revokeObjectURL(url); res(im); };
+      im.onerror = () => { URL.revokeObjectURL(url); rej(new Error('imagen')); };
+      im.src = url;
+    });
+  }
+  async function encodeImage(blob) {
+    const im = await loadBitmap(blob);
+    let w = im.naturalWidth, h = im.naturalHeight;
+    const k = Math.min(1, IMG_MAX / Math.max(w, h));
+    const cw = Math.max(1, Math.round(w * k)), ch = Math.max(1, Math.round(h * k));
+    const c = document.createElement('canvas'); c.width = cw; c.height = ch;
+    const ctx = c.getContext('2d');
+    ctx.drawImage(im, 0, 0, cw, ch);
+    let alpha = false;
+    try {
+      const d = ctx.getImageData(0, 0, cw, ch).data;
+      for (let i = 3; i < d.length; i += 16) if (d[i] < 250) { alpha = true; break; }
+    } catch (e) { /* nada */ }
+    const png = c.toDataURL('image/png');
+    let src = png;
+    if (!alpha) {
+      const j = document.createElement('canvas'); j.width = cw; j.height = ch;
+      const jc = j.getContext('2d'); jc.fillStyle = '#fff'; jc.fillRect(0, 0, cw, ch); jc.drawImage(c, 0, 0);
+      const jpg = j.toDataURL('image/jpeg', 0.9);
+      if (jpg.length < png.length * 0.8) src = jpg;
+    }
+    return { src, iw: cw, ih: ch, sw: w, sh: h };
+  }
+  async function insertImageBlob(blob) {
+    if (!E.doc) return;
+    const v = E.views[E.cur] || E.views[0];
+    if (!v) return;
+    let info;
+    try { info = await encodeImage(blob); } catch (e) { A.toast('No se pudo leer la imagen.'); return; }
+    const pg = v.page;
+    // tamaño: como se veía en pantalla, sin pasar del 85 % de la página ni de lo visible
+    const vr = $('#viewport').getBoundingClientRect(), pr = v.el.getBoundingClientRect();
+    const vis = {
+      x1: Math.max(0, (vr.left - pr.left) / E.zoom), y1: Math.max(0, (vr.top - pr.top) / E.zoom),
+      x2: Math.min(pg.w, (vr.right - pr.left) / E.zoom), y2: Math.min(pg.h, (vr.bottom - pr.top) / E.zoom),
+    };
+    if (vis.x2 - vis.x1 < 40 || vis.y2 - vis.y1 < 40) { vis.x1 = 0; vis.y1 = 0; vis.x2 = pg.w; vis.y2 = pg.h; }
+    let w = info.sw / dpr() / E.zoom, h = info.sh / dpr() / E.zoom;
+    const maxW = Math.min(pg.w * 0.85, (vis.x2 - vis.x1) * 0.9), maxH = Math.min(pg.h * 0.85, (vis.y2 - vis.y1) * 0.9);
+    const f = Math.min(1, maxW / w, maxH / h);
+    w *= f; h *= f;
+    const cx = (vis.x1 + vis.x2) / 2, cy = (vis.y1 + vis.y2) / 2;
+    const o = { id: A.uid(), type: 'image', x1: cx - w / 2, y1: cy - h / 2, x2: cx + w / 2, y2: cy + h / 2, src: info.src, iw: info.iw, ih: info.ih };
+    await A.ink.preloadImages([o]);
+    if (S().tool !== 'select') setTool('select');
+    setAnn(pg.id, annOf(pg.id).concat([o]));
+    setSel(pg.id, new Set([o.id]));
+  }
+  function clipImage(dt) {
+    if (!dt) return null;
+    for (const it of dt.items || []) if (it.kind === 'file' && /^image\//.test(it.type)) { const f = it.getAsFile(); if (f) return f; }
+    for (const f of dt.files || []) if (/^image\//.test(f.type)) return f;
+    return null;
+  }
+  function onPaste(e) {
+    if (A.view !== 'editor' || !E.doc) return;
+    if ($$('.modal').some((m) => !m.classList.contains('hidden'))) return;
+    const tag = (e.target.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || e.target.isContentEditable) return;
+    const img = clipImage(e.clipboardData);
+    e.preventDefault();
+    if (img) insertImageBlob(img);
+    else if (E.clip && E.clip.length) paste();
+    else A.toast('El portapapeles no tiene una imagen.');
+  }
+  async function pasteFromClipboard() {
+    hideImgMenu();
+    if (!navigator.clipboard || !navigator.clipboard.read) { A.toast('Este navegador no permite leer el portapapeles. Usa «Desde la galería».', 4000); return; }
+    try {
+      const items = await navigator.clipboard.read();
+      for (const it of items) {
+        const t = it.types.find((x) => /^image\//.test(x));
+        if (t) { await insertImageBlob(await it.getType(t)); return; }
+      }
+      if (E.clip && E.clip.length) { paste(); return; }
+      A.toast('El portapapeles no tiene una imagen.');
+    } catch (err) {
+      A.toast('No se pudo leer el portapapeles (permiso denegado o vacío).', 4000);
+    }
+  }
+  function toggleImgMenu(btn) {
+    const m = $('#img-menu');
+    if (!m.classList.contains('hidden')) { hideImgMenu(); return; }
+    m.classList.remove('hidden');
+    const r = btn.getBoundingClientRect();
+    let left = r.right + 8, top = r.top;
+    if (left + m.offsetWidth > innerWidth - 6) left = Math.max(6, r.left);
+    if (left === Math.max(6, r.left)) top = r.bottom + 8;
+    top = Math.max(6, Math.min(innerHeight - m.offsetHeight - 6, top));
+    m.style.left = left + 'px'; m.style.top = top + 'px';
+  }
+  function hideImgMenu() { const m = $('#img-menu'); if (m) m.classList.add('hidden'); }
+
   function recolorSel(color) {
     if (!E.sel) return;
     const pid = E.sel.pageId, ids = E.sel.ids;
-    setAnn(pid, annOf(pid).map((o) => (!ids.has(o.id) ? o : o.type === 'stroke' ? { ...o, color } : { ...o, stroke: color })));
+    setAnn(pid, annOf(pid).map((o) => (!ids.has(o.id) || o.type === 'image' ? o : o.type === 'stroke' ? { ...o, color } : { ...o, stroke: color })));
     refreshSelBox();
   }
   function showColorPop(anchorEl) {
@@ -991,7 +1097,9 @@
     ctx.drawImage(base, 0, 0, c.width, c.height);
     ctx.setTransform(s, 0, 0, s, 0, 0);
     const objs = annOf(pg.id);
-    ctx.globalCompositeOperation = 'multiply'; A.ink.renderPage(ctx, null, objs);
+    await A.ink.preloadImages(objs);
+    if (!E.doc) return;
+    A.ink.renderImages(ctx, objs); ctx.globalCompositeOperation = 'multiply'; A.ink.renderPage(ctx, null, objs);
     ctx.globalCompositeOperation = 'source-over'; A.ink.renderPage(null, ctx, objs);
   }
   function scheduleThumb(pageId) {
@@ -1094,7 +1202,7 @@
     if (pg.withAnn) {
       ctx.setTransform(s, 0, 0, s, 0, 0);
       const objs = annOf(pg.srcId);
-      ctx.globalCompositeOperation = 'multiply'; A.ink.renderPage(ctx, null, objs);
+      A.ink.renderImages(ctx, objs); ctx.globalCompositeOperation = 'multiply'; A.ink.renderPage(ctx, null, objs);
       ctx.globalCompositeOperation = 'source-over'; A.ink.renderPage(null, ctx, objs);
     }
   }
@@ -1289,6 +1397,7 @@
     if (!id && combo === 'Ctrl+Shift+Z') id = 'redo';
     if (!id) return;
     if (['dup', 'copy', 'delete'].includes(id) && !E.sel) return;
+    if (id === 'paste' && /^(Ctrl|Meta)\+V$/i.test(combo)) return; // lo atiende el evento «paste» (imágenes o elementos)
     e.preventDefault();
     runAction(id);
   }
@@ -1390,10 +1499,24 @@
       if (!b) return;
       if (b.dataset.tool) { if (b.dataset.tool === S().tool) togglePanel(); else setTool(b.dataset.tool); }
       else if (b.id === 'btn-insert') openInsert();
+      else if (b.id === 'btn-image') toggleImgMenu(b);
       else if (b.id === 'btn-panel') togglePanel();
       else if (b.id === 'btn-keys') { keyWait = null; renderKeys(); $('#dlg-keys').classList.remove('hidden'); }
     });
     $('#toolbar').addEventListener('dblclick', (e) => { const b = e.target.closest('[data-tool]'); if (b && !S().panel) togglePanel(); });
+    document.addEventListener('paste', onPaste);
+    $('#img-menu').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-img]'); if (!b) return;
+      if (b.dataset.img === 'clip') pasteFromClipboard();
+      else { hideImgMenu(); $('#file-img').click(); }
+    });
+    $('#file-img').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) insertImageBlob(f); };
+    document.addEventListener('pointerdown', (e) => { if (!e.target.closest('#img-menu, #btn-image')) hideImgMenu(); });
+    let imgRedraw = 0;
+    A.ink.onImageLoad = () => {
+      if (imgRedraw) return;
+      imgRedraw = requestAnimationFrame(() => { imgRedraw = 0; for (const v of E.views) if (v.rendered) drawInk(v); if (E.sel) drawSelOverlay(); });
+    };
     $('#panel').addEventListener('click', onPanelClick);
     $('#panel').addEventListener('change', onPanelChange);
     $('#selmenu').addEventListener('click', (e) => {

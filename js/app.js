@@ -513,6 +513,8 @@
       }
       ctx.setTransform(sc, 0, 0, sc, 0, 0);
       const objs = (doc.ann && doc.ann[pg.id]) || [];
+      await A.ink.preloadImages(objs);
+      A.ink.renderImages(ctx, objs);
       ctx.globalCompositeOperation = 'multiply';
       A.ink.renderPage(ctx, null, objs);
       ctx.globalCompositeOperation = 'source-over';

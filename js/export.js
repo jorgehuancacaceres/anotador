@@ -51,7 +51,16 @@
           }
         }
       }
-      drawAnnotations(page, pg, doc.ann[pg.id] || []);
+      const objs = doc.ann[pg.id] || [];
+      const pics = {};
+      for (const o of objs) {
+        if (o.type !== 'image' || pics[o.src]) continue;
+        try {
+          if (!imgCache[o.src]) imgCache[o.src] = /^data:image\/jpe?g/i.test(o.src) ? await out.embedJpg(await dataUrlBytes(o.src)) : await out.embedPng(await dataUrlBytes(o.src));
+          pics[o.src] = imgCache[o.src];
+        } catch (e) { console.warn('imagen', e); }
+      }
+      drawAnnotations(page, pg, objs, pics);
     }
     return out.save();
   };
@@ -59,7 +68,7 @@
   /* Las anotaciones se guardan en el espacio de la página tal como se ve (y hacia abajo).
      drawSvgPath(x:0, y:alto) las lleva a un espacio «vista con y hacia arriba»;
      la matriz previa convierte ese espacio al del PDF (caja recortada y rotación). */
-  function drawAnnotations(page, pg, objs) {
+  function drawAnnotations(page, pg, objs, pics) {
     const L = PDFLib;
     if (!objs.length) return;
     const box = page.getCropBox();
@@ -73,7 +82,14 @@
     const vh = rot === 90 || rot === 270 ? W : H;
     page.pushOperators(L.pushGraphicsState(), L.concatTransformationMatrix(m[0], m[1], m[2], m[3], m[4], m[5]), L.setLineJoin(L.LineJoinStyle.Round));
     const opt = (extra) => Object.assign({ x: 0, y: vh }, extra);
+    // imágenes primero: quedan debajo de la tinta, igual que en el editor
     for (const o of objs) {
+      if (o.type !== 'image' || !pics || !pics[o.src]) continue;
+      const r = A.ink.imgRect(o);
+      page.drawImage(pics[o.src], { x: r.x1, y: vh - r.y2, width: r.x2 - r.x1, height: r.y2 - r.y1 });
+    }
+    for (const o of objs) {
+      if (o.type === 'image') continue;
       if (o.type === 'stroke') {
         if (!o.pts.length) continue;
         const color = rgb(o.color);

@@ -2,7 +2,8 @@
    Coordenadas en puntos PDF, origen arriba a la izquierda.
    Objetos (inmutables: cada cambio crea un objeto nuevo):
      trazo: {id, type:'stroke', tool:'pen'|'hl', color, width, pts:[[x,y,ancho_rel],...]}
-     forma: {id, type:'shape', shape, x1, y1, x2, y2, stroke, fill, width, dashed} */
+     forma: {id, type:'shape', shape, x1, y1, x2, y2, stroke, fill, width, dashed}
+     imagen: {id, type:'image', x1, y1, x2, y2, src (data URL), iw, ih} */
 (function (A) {
   'use strict';
   const I = (A.ink = {});
@@ -73,14 +74,22 @@
     return [];
   };
 
+  function imgRect(o) { return { x1: Math.min(o.x1, o.x2), y1: Math.min(o.y1, o.y2), x2: Math.max(o.x1, o.x2), y2: Math.max(o.y1, o.y2) }; }
+  I.imgRect = imgRect;
   I.points = function (o) {
     if (o.type === 'stroke') return o.pts;
+    if (o.type === 'image') {
+      const r = imgRect(o), pts = [];
+      for (let i = 0; i <= 6; i++) for (let j = 0; j <= 6; j++) pts.push([r.x1 + ((r.x2 - r.x1) * i) / 6, r.y1 + ((r.y2 - r.y1) * j) / 6]);
+      return pts;
+    }
     const pts = [];
     for (const pl of I.shapePolylines(o, true)) for (const p of pl) pts.push(p);
     return pts;
   };
 
   I.bbox = function (o) {
+    if (o.type === 'image') return imgRect(o);
     let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
     const pts = o.type === 'stroke' ? o.pts : I.shapePolylines(o).flat();
     for (const p of pts) { if (p[0] < x1) x1 = p[0]; if (p[0] > x2) x2 = p[0]; if (p[1] < y1) y1 = p[1]; if (p[1] > y2) y2 = p[1]; }
@@ -102,6 +111,7 @@
   I.hit = function (o, x, y, r) {
     const b = I.bbox(o);
     if (x < b.x1 - r || x > b.x2 + r || y < b.y1 - r || y > b.y2 + r) return false;
+    if (o.type === 'image') return true;
     const rr = r + (o.width || 1) / 2;
     const lines = o.type === 'stroke' ? [o.pts] : I.shapePolylines(o);
     for (const pl of lines) {
@@ -150,7 +160,7 @@
     let changed = false;
     const out = [];
     for (const o of objs) {
-      if (hlOnly && !(o.type === 'stroke' && o.tool === 'hl')) { out.push(o); continue; }
+      if (o.type === 'image' || (hlOnly && !(o.type === 'stroke' && o.tool === 'hl'))) { out.push(o); continue; }
       if (!I.hit(o, x, y, r)) { out.push(o); continue; }
       changed = true;
       let strokes;
@@ -281,12 +291,43 @@
     ctx.restore();
   };
 
-  I.draw = function (ctx, o) { if (o.type === 'stroke') I.drawStroke(ctx, o); else I.drawShape(ctx, o); };
+  /* Imágenes: se cargan una vez y se avisa (onImageLoad) para volver a pintar */
+  const imgCache = new Map();
+  I.imageFor = function (src) {
+    let im = imgCache.get(src);
+    if (!im) {
+      im = new Image();
+      im.onload = () => { if (I.onImageLoad) I.onImageLoad(); };
+      im.src = src; imgCache.set(src, im);
+    }
+    return im.complete && im.naturalWidth ? im : null;
+  };
+  I.preloadImages = function (objs) {
+    return Promise.all(objs.filter((o) => o.type === 'image').map((o) => new Promise((res) => {
+      if (I.imageFor(o.src)) return res();
+      const im = imgCache.get(o.src);
+      im.addEventListener('load', res, { once: true }); im.addEventListener('error', res, { once: true });
+    })));
+  };
+  I.drawImage = function (ctx, o) {
+    const im = I.imageFor(o.src);
+    if (!im) return;
+    const r = imgRect(o);
+    ctx.drawImage(im, r.x1, r.y1, r.x2 - r.x1, r.y2 - r.y1);
+  };
+  /* Las imágenes van debajo de la tinta y del resaltador (como si fueran parte de la hoja) */
+  I.renderImages = function (ctx, objs, hideIds) {
+    for (const o of objs) if (o.type === 'image' && !(hideIds && hideIds.has(o.id))) I.drawImage(ctx, o);
+  };
 
-  /* Pinta una página: resaltador en hlCtx (se mezcla con «multiplicar»), el resto en inkCtx */
-  I.renderPage = function (hlCtx, inkCtx, objs, hideIds) {
+  I.draw = function (ctx, o) { if (o.type === 'stroke') I.drawStroke(ctx, o); else if (o.type === 'image') I.drawImage(ctx, o); else I.drawShape(ctx, o); };
+
+  /* Pinta una página: resaltador en hlCtx (se mezcla con «multiplicar»), el resto en inkCtx.
+     Las imágenes solo se pintan aquí si se da imgCtx; si no, usar renderImages antes. */
+  I.renderPage = function (hlCtx, inkCtx, objs, hideIds, imgCtx) {
     for (const o of objs) {
       if (hideIds && hideIds.has(o.id)) continue;
+      if (o.type === 'image') { if (imgCtx) I.drawImage(imgCtx, o); continue; }
       if (o.type === 'stroke' && o.tool === 'hl') { if (hlCtx) I.drawStroke(hlCtx, o); }
       else if (inkCtx) I.draw(inkCtx, o);
     }
