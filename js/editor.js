@@ -733,7 +733,7 @@
   }
   function customSw(key, cur, list) {
     const known = list.some(([c]) => c === cur);
-    return `<label class="sw custom${known ? '' : ' on'}" title="Otro color" ${known ? '' : `style="background:${cur}"`}><input type="color" data-color="${key}" value="${cur.startsWith('#') && cur.length === 7 ? cur : '#000000'}" aria-label="Otro color"></label>`;
+    return `<button class="sw custom${known ? '' : ' on'}" title="Otro color" aria-label="Otro color" data-pick="${key}" data-cur="${cur.startsWith('#') && cur.length === 7 ? cur : '#000000'}" ${known ? '' : `style="background:${cur}"`}></button>`;
   }
   function widths(key, cur, sizes, kind) {
     return '<div class="opts">' + ['s', 'm', 'l'].map((k) => `<button class="opt${cur === k ? ' on' : ''}" data-set="${key}" data-val="${k}" aria-label="Grosor ${k === 's' ? 'fino' : k === 'm' ? 'medio' : 'grueso'}"><span class="bar" style="height:${sizes[k]}px;${kind === 'hl' ? 'background:' + S().hl.color : ''}"></span></button>`).join('') + '</div>';
@@ -742,16 +742,72 @@
     return `<div class="hint">Toca otra vez el color elegido para cambiarlo.${palEdited(kind) ? ` <button class="linklike small" data-act="palreset" data-pal="${kind}">Restaurar colores</button>` : ''}</div>`;
   }
   /* Abre el selector de color del sistema para reemplazar un color de la paleta */
-  function editPalette(kind, i, key) {
-    document.querySelectorAll('.pal-edit').forEach((x) => x.remove());
-    const inp = document.createElement('input');
-    inp.type = 'color'; inp.className = 'pal-edit'; inp.value = palOf(kind)[i][0];
-    inp.style.cssText = 'position:fixed;left:50%;top:40%;width:1px;height:1px;opacity:0;pointer-events:none';
-    document.body.appendChild(inp);
-    inp.addEventListener('change', () => {
-      palSet(kind, i, inp.value); setPath(key, inp.value); renderPanel(); setTimeout(() => inp.remove(), 0);
+  /* Selector de color propio: aparece abajo y a la derecha del puntero (PC y tableta) */
+  function hexToHsv(hex) {
+    const n = parseInt(hex.slice(1), 16), r = ((n >> 16) & 255) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+    let h = 0;
+    if (d) h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    return { h: (h * 60 + 360) % 360, s: mx ? d / mx : 0, v: mx };
+  }
+  function hsvToHex(h, s, v) {
+    const f = (n) => { const k = (n + h / 60) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)); };
+    return '#' + [f(5), f(3), f(1)].map((x) => Math.round(x * 255).toString(16).padStart(2, '0')).join('').toUpperCase();
+  }
+  function closeColorPicker() { const old = document.querySelector('.cpk'); if (old) { if (old._off) old._off(); old.remove(); } }
+  function openColorPicker(x, y, value, onPick) {
+    closeColorPicker();
+    let hsv = hexToHsv(/^#[0-9a-f]{6}$/i.test(value) ? value : '#000000');
+    const el = document.createElement('div');
+    el.className = 'cpk'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Elegir color');
+    el.innerHTML = '<div class="cpk-sv"><div class="cpk-dot"></div></div><div class="cpk-hue"><div class="cpk-knob"></div></div>' +
+      '<div class="cpk-row"><span class="cpk-old" title="Color actual"></span><span class="cpk-new" title="Color nuevo"></span><input class="cpk-hex" maxlength="7" spellcheck="false" aria-label="Código del color"></div>' +
+      '<div class="cpk-btns"><button class="btn" data-cpk="cancel">Cancelar</button><button class="btn primary" data-cpk="ok">Aceptar</button></div>';
+    document.body.appendChild(el);
+    const sv = el.querySelector('.cpk-sv'), dot = el.querySelector('.cpk-dot'), hue = el.querySelector('.cpk-hue'), knob = el.querySelector('.cpk-knob');
+    const hex = el.querySelector('.cpk-hex'), nw = el.querySelector('.cpk-new');
+    el.querySelector('.cpk-old').style.background = value;
+    const paint = (fromInput) => {
+      const c = hsvToHex(hsv.h, hsv.s, hsv.v);
+      sv.style.background = `linear-gradient(to top,#000,transparent),linear-gradient(to right,#fff,hsl(${hsv.h},100%,50%))`;
+      dot.style.left = hsv.s * 100 + '%'; dot.style.top = (1 - hsv.v) * 100 + '%'; dot.style.background = c;
+      knob.style.left = hsv.h / 360 * 100 + '%';
+      nw.style.background = c;
+      if (!fromInput) hex.value = c;
+    };
+    const drag = (area, fn) => {
+      area.addEventListener('pointerdown', (e) => {
+        e.preventDefault(); area.setPointerCapture(e.pointerId);
+        const mv = (ev) => { const r = area.getBoundingClientRect(); fn(Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (ev.clientY - r.top) / r.height))); paint(); };
+        mv(e);
+        area.onpointermove = mv;
+        area.onpointerup = area.onpointercancel = () => { area.onpointermove = area.onpointerup = area.onpointercancel = null; };
+      });
+    };
+    drag(sv, (fx, fy) => { hsv.s = fx; hsv.v = 1 - fy; });
+    drag(hue, (fx) => { hsv.h = Math.min(359.9, fx * 360); });
+    hex.addEventListener('input', () => {
+      let v = hex.value.trim(); if (!v.startsWith('#')) v = '#' + v;
+      if (/^#[0-9a-f]{6}$/i.test(v)) { const k = hexToHsv(v); hsv = k.s || k.v === 0 || k.v === 1 ? k : { ...k, h: hsv.h }; paint(true); }
     });
-    inp.click();
+    const done = (ok) => { const c = hsvToHex(hsv.h, hsv.s, hsv.v); closeColorPicker(); if (ok) onPick(c); };
+    el.addEventListener('click', (e) => { const b = e.target.closest('[data-cpk]'); if (b) done(b.dataset.cpk === 'ok'); });
+    el.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); done(true); } else if (e.key === 'Escape') { e.preventDefault(); done(false); } });
+    // Tocar fuera lo cierra sin cambiar nada
+    const outside = (e) => { if (!el.contains(e.target)) done(false); };
+    const esc = (e) => { if (e.key === 'Escape') done(false); };
+    setTimeout(() => { document.addEventListener('pointerdown', outside, true); document.addEventListener('keydown', esc, true); }, 0);
+    el._off = () => { document.removeEventListener('pointerdown', outside, true); document.removeEventListener('keydown', esc, true); };
+    paint();
+    // Abajo y a la derecha del puntero; si no cabe, se acomoda dentro de la pantalla
+    const W = el.offsetWidth, H = el.offsetHeight, M = 8;
+    let left = x + 12, top = y + 12;
+    if (left + W > innerWidth - M) left = Math.max(M, innerWidth - W - M);
+    if (top + H > innerHeight - M) top = Math.max(M, y - H - 12 >= M ? y - H - 12 : innerHeight - H - M);
+    el.style.left = left + 'px'; el.style.top = top + 'px';
+  }
+  function editPalette(kind, i, key, x, y) {
+    openColorPicker(x, y, palOf(kind)[i][0], (c) => { palSet(kind, i, c); setPath(key, c); renderPanel(); });
   }
   function seg(key, cur, opts) {
     return '<div class="seg">' + opts.map(([v, l]) => `<button class="${cur === v ? 'on' : ''}" data-set="${key}" data-val="${v}">${l}</button>`).join('') + '</div>';
@@ -831,12 +887,23 @@
   function onPanelClick(e) {
     const b = e.target.closest('button');
     if (!b) return;
+    if (b.dataset.pick) {
+      let x = e.clientX, y = e.clientY;
+      if (!x && !y) { const r = b.getBoundingClientRect(); x = r.left + r.width / 2; y = r.bottom; }
+      const key = b.dataset.pick;
+      openColorPicker(x, y, b.dataset.cur, (c) => { setPath(key, c); renderPanel(); });
+      return;
+    }
     if (b.dataset.set) {
       let val = b.dataset.val;
       const pk = { 'pen.color': 'pen', 'hl.color': 'hl', 'shape.stroke': 'pen' }[b.dataset.set];
       if (pk && b.classList.contains('on')) {
         const i = palOf(pk).findIndex(([c]) => c === val);
-        if (i >= 0) { editPalette(pk, i, b.dataset.set); return; }
+        if (i >= 0) {
+          let x = e.clientX, y = e.clientY;
+          if (!x && !y) { const r = b.getBoundingClientRect(); x = r.left + r.width / 2; y = r.bottom; }
+          editPalette(pk, i, b.dataset.set, x, y); return;
+        }
       }
       if (b.dataset.set === 'shape.dashed') val = val === '1';
       setPath(b.dataset.set, val);

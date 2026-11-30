@@ -114,7 +114,7 @@ body.dragging .lib-main{outline:3px dashed var(--accent);outline-offset:-10px}
 .sw{width:30px;height:30px;border-radius:50%;border:0;box-shadow:inset 0 0 0 1px rgba(0,0,0,.15)}
 .sw.on{box-shadow:0 0 0 2px #fff,0 0 0 4px var(--accent)}
 .sw.none{background:linear-gradient(135deg,#fff 44%,#DC2626 44%,#DC2626 56%,#fff 56%)!important}
-.sw.custom{position:relative;overflow:hidden;background:conic-gradient(red,yellow,lime,cyan,blue,magenta,red)}
+.sw.custom{position:relative;overflow:hidden;padding:0;cursor:pointer;background:conic-gradient(red,yellow,lime,cyan,blue,magenta,red)}
 .sw.custom input{position:absolute;inset:0;opacity:0;cursor:pointer}
 .seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px;padding:4px;background:var(--soft);border-radius:10px}
 .seg button{height:38px;border:0;border-radius:8px;background:transparent;color:var(--muted);font-size:13px;font-weight:600}
@@ -228,3 +228,15 @@ body.dragging .lib-main{outline:3px dashed var(--accent);outline-offset:-10px}
   .panel{left:0;right:0;top:auto;bottom:68px;width:auto;max-height:55%;border-right:0;border-top:1px solid var(--line)}
   .doc-grid{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}
 }
+
+/* selector de color propio */
+.cpk{position:fixed;z-index:60;width:244px;padding:12px;background:#fff;border-radius:14px;box-shadow:0 10px 30px rgba(15,23,42,.28);display:flex;flex-direction:column;gap:12px}
+.cpk-sv{position:relative;height:150px;border-radius:8px;touch-action:none;cursor:crosshair}
+.cpk-dot{position:absolute;width:16px;height:16px;margin:-8px 0 0 -8px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.45);pointer-events:none}
+.cpk-hue{position:relative;height:16px;border-radius:8px;touch-action:none;cursor:pointer;background:linear-gradient(to right,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)}
+.cpk-knob{position:absolute;top:50%;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.4),0 1px 3px rgba(0,0,0,.3);pointer-events:none}
+.cpk-row{display:flex;align-items:center;gap:8px}
+.cpk-old,.cpk-new{width:30px;height:30px;border-radius:50%;border:1px solid var(--line);flex:none}
+.cpk-old{width:22px;height:22px}
+.cpk-hex{flex:1;min-width:0;font:inherit;font-size:14px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;text-transform:uppercase}
+.cpk-btns{display:flex;justify-content:flex-end;gap:8px}
