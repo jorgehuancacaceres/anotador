@@ -7,6 +7,20 @@
 
   const INK = [['#111827', 'Negro'], ['#1D4ED8', 'Azul'], ['#DC2626', 'Rojo'], ['#16A34A', 'Verde'], ['#EA580C', 'Naranja'], ['#7C3AED', 'Morado'], ['#DB2777', 'Rosado'], ['#0891B2', 'Celeste']];
   const HLS = [['#FACC15', 'Amarillo'], ['#4ADE80', 'Verde'], ['#F472B6', 'Rosado'], ['#38BDF8', 'Celeste'], ['#FB923C', 'Naranja']];
+  /* Paletas editables (se guardan en este equipo): tocar de nuevo un color elegido lo cambia. */
+  const PAL_KEY = 'anotador.palette';
+  function palStore() { try { return JSON.parse(localStorage.getItem(PAL_KEY)) || {}; } catch (e) { return {}; } }
+  function palOf(kind) {
+    const def = kind === 'hl' ? HLS : INK, saved = palStore()[kind] || [];
+    return def.map(([c, n], i) => { const v = saved[i]; return v && v.toLowerCase() !== c.toLowerCase() ? [v, 'Color personalizado ' + (i + 1)] : [c, n]; });
+  }
+  function palSet(kind, i, hex) {
+    const all = palStore(); const cur = palOf(kind).map((x) => x[0]); cur[i] = hex; all[kind] = cur;
+    try { localStorage.setItem(PAL_KEY, JSON.stringify(all)); } catch (e) { /* nada */ }
+  }
+  function palReset(kind) { const all = palStore(); delete all[kind]; try { localStorage.setItem(PAL_KEY, JSON.stringify(all)); } catch (e) { /* nada */ } }
+  const palEdited = (kind) => palOf(kind).some(([c], i) => c !== (kind === 'hl' ? HLS : INK)[i][0]);
+  const penBtnSeen = () => { try { return localStorage.getItem('anotador.penBtn') === '1'; } catch (e) { return false; } };
   const FILLS = [['none', 'Sin relleno'], ['#FEF3C7', 'Amarillo claro'], ['#DBEAFE', 'Azul claro'], ['#DCFCE7', 'Verde claro'], ['#FCE7F3', 'Rosado claro'], ['#E5E7EB', 'Gris claro']];
   const W_PEN = { s: 1.2, m: 2.2, l: 3.8 }, W_HL = { s: 8, m: 13, l: 20 }, W_SHAPE = { s: 1.2, m: 2, l: 3.2 }, R_ERASE = { s: 5, m: 11, l: 20 };
 
@@ -301,6 +315,7 @@
     // Lápiz digital: la goma trasera borra; el botón lateral (S Pen, lápiz de Windows) borra según el ajuste.
     let eraseMode = S().eraser.mode;
     if (e.pointerType === 'pen') {
+      if ((e.buttons & 34) && !penBtnSeen()) { try { localStorage.setItem('anotador.penBtn', '1'); } catch (er) { /* nada */ } }
       if (e.button === 5 || (e.buttons & 32)) tool = 'eraser';
       else if ((e.button === 2 || (e.buttons & 2)) && S().penButton !== 'off') { tool = 'eraser'; eraseMode = S().penButton; }
     }
@@ -688,7 +703,7 @@
   }
   function showColorPop(anchorEl) {
     const pop = $('#colorpop');
-    pop.innerHTML = INK.concat(HLS).map(([c, n]) => `<button class="sw" style="background:${c}" data-c="${c}" title="${n}" aria-label="${n}"></button>`).join('');
+    pop.innerHTML = palOf('pen').concat(palOf('hl')).map(([c, n]) => `<button class="sw" style="background:${c}" data-c="${c}" title="${n}" aria-label="${n}"></button>`).join('');
     pop.classList.remove('hidden');
     const host = $('.ed-body').getBoundingClientRect();
     const r = anchorEl.getBoundingClientRect();
@@ -719,7 +734,22 @@
     return `<label class="sw custom${known ? '' : ' on'}" title="Otro color" ${known ? '' : `style="background:${cur}"`}><input type="color" data-color="${key}" value="${cur.startsWith('#') && cur.length === 7 ? cur : '#000000'}" aria-label="Otro color"></label>`;
   }
   function widths(key, cur, sizes, kind) {
-    return '<div class="opts">' + ['s', 'm', 'l'].map((k) => `<button class="opt${cur === k ? ' on' : ''}" data-set="${key}" data-val="${k}" aria-label="Grosor ${k === 's' ? 'fino' : k === 'm' ? 'medio' : 'grueso'}"><span class="bar" style="height:${sizes[k]}px;${kind === 'hl' ? 'background:#FACC15' : ''}"></span></button>`).join('') + '</div>';
+    return '<div class="opts">' + ['s', 'm', 'l'].map((k) => `<button class="opt${cur === k ? ' on' : ''}" data-set="${key}" data-val="${k}" aria-label="Grosor ${k === 's' ? 'fino' : k === 'm' ? 'medio' : 'grueso'}"><span class="bar" style="height:${sizes[k]}px;${kind === 'hl' ? 'background:' + S().hl.color : ''}"></span></button>`).join('') + '</div>';
+  }
+  function palHint(kind) {
+    return `<div class="hint">Toca otra vez el color elegido para cambiarlo.${palEdited(kind) ? ` <button class="linklike small" data-act="palreset" data-pal="${kind}">Restaurar colores</button>` : ''}</div>`;
+  }
+  /* Abre el selector de color del sistema para reemplazar un color de la paleta */
+  function editPalette(kind, i, key) {
+    document.querySelectorAll('.pal-edit').forEach((x) => x.remove());
+    const inp = document.createElement('input');
+    inp.type = 'color'; inp.className = 'pal-edit'; inp.value = palOf(kind)[i][0];
+    inp.style.cssText = 'position:fixed;left:50%;top:40%;width:1px;height:1px;opacity:0;pointer-events:none';
+    document.body.appendChild(inp);
+    inp.addEventListener('change', () => {
+      palSet(kind, i, inp.value); setPath(key, inp.value); renderPanel(); setTimeout(() => inp.remove(), 0);
+    });
+    inp.click();
   }
   function seg(key, cur, opts) {
     return '<div class="seg">' + opts.map(([v, l]) => `<button class="${cur === v ? 'on' : ''}" data-set="${key}" data-val="${v}">${l}</button>`).join('') + '</div>';
@@ -754,13 +784,13 @@
           <button class="btn full danger" data-act="del" ${has ? '' : 'disabled'} style="grid-column:1/3">Eliminar</button>
         </div>`;
     } else if (st.tool === 'pen') {
-      h = `<h3>Lápiz</h3><div class="label">Color</div><div class="swatches">${sw(INK, st.pen.color, 'pen.color')}${customSw('pen.color', st.pen.color, INK)}</div>
+      h = `<h3>Lápiz</h3><div class="label">Color</div><div class="swatches">${sw(palOf('pen'), st.pen.color, 'pen.color')}${customSw('pen.color', st.pen.color, palOf('pen'))}</div>${palHint('pen')}
         <div class="label">Grosor</div>${widths('pen.w', st.pen.w, { s: 2, m: 4, l: 7 })}
         ${check('pressure', st.pressure, 'Sensible a la presión del lápiz')}
         <div class="label">Dibujar con el dedo</div>${seg('finger', st.finger, [['auto', 'Automático'], ['on', 'Sí'], ['off', 'No']])}
         <div class="hint">En «Automático», el dedo dibuja hasta que uses un lápiz; desde entonces, el dedo solo desplaza la página (así la palma no deja marcas).</div>`;
     } else if (st.tool === 'hl') {
-      h = `<h3>Resaltador</h3><div class="label">Color</div><div class="swatches">${sw(HLS, st.hl.color, 'hl.color')}${customSw('hl.color', st.hl.color, HLS)}</div>
+      h = `<h3>Resaltador</h3><div class="label">Color</div><div class="swatches">${sw(palOf('hl'), st.hl.color, 'hl.color')}${customSw('hl.color', st.hl.color, palOf('hl'))}</div>${palHint('hl')}
         <div class="label">Grosor</div>${widths('hl.w', st.hl.w, { s: 8, m: 14, l: 20 }, 'hl')}
         ${check('hl.straight', st.hl.straight, 'Enderezar la línea al soltar')}
         <div class="hint">El resaltador queda por debajo del texto: no lo tapa.</div>`;
@@ -771,14 +801,14 @@
         ${zone ? '<div class="label">Tamaño del borrador</div><div class="opts">' + ['s', 'm', 'l'].map((k) => `<button class="opt${st.eraser.size === k ? ' on' : ''}" data-set="eraser.size" data-val="${k}" aria-label="Tamaño ${k}"><span class="ring" style="width:${{ s: 14, m: 24, l: 36 }[k]}px;height:${{ s: 14, m: 24, l: 36 }[k]}px"></span></button>`).join('') + '</div>' : ''}
         ${check('eraser.hlOnly', st.eraser.hlOnly, 'Borrar solo resaltador')}
         <button class="btn full danger" data-act="clearpage">Borrar todo en esta página</button>
-        <div class="label">Botón lateral del lápiz (S Pen y similares)</div>${seg('penButton', st.penButton, [['stroke', 'Borra trazos'], ['zone', 'Borra por zona'], ['off', 'Nada']])}
-        <div class="hint">Mantén presionado el botón del lápiz mientras escribes con cualquier herramienta y borrarás. Si tu lápiz tiene goma atrás, también borra.</div>`;
+        ${penBtnSeen() ? `<div class="label">Botón lateral del lápiz</div>${seg('penButton', st.penButton, [['stroke', 'Borra trazos'], ['zone', 'Borra por zona'], ['off', 'Nada']])}
+        <div class="hint">Mantén presionado el botón del lápiz mientras escribes con cualquier herramienta y borrarás. Si tu lápiz tiene goma atrás, también borra.</div>` : ''}`;
     } else if (st.tool === 'shapes') {
       const sh = st.shape;
       const icon = { line: '<path d="M5 19L19 5"/>', arrow: '<path d="M5 19L19 5M10 5h9v9"/>', rect: '<rect x="4" y="6" width="16" height="12"/>', ellipse: '<ellipse cx="12" cy="12" rx="8" ry="6"/>', tri: '<path d="M12 4l9 16H3z"/>', axes: '<path d="M5 3v16h16M5 3L3 6M5 3l2 3M21 19l-3-2M21 19l-3 2"/>' };
       const names = { line: 'Línea', arrow: 'Flecha', rect: 'Rectángulo', ellipse: 'Elipse', tri: 'Triángulo', axes: 'Ejes X e Y' };
       h = `<h3>Formas</h3><div class="shape-grid">${Object.keys(icon).map((k) => `<button class="opt${sh.kind === k ? ' on' : ''}" data-set="shape.kind" data-val="${k}" title="${names[k]}${A.K['shape.' + k] ? ' (' + A.K['shape.' + k] + ')' : ''}" aria-label="${names[k]}"><svg viewBox="0 0 24 24">${icon[k]}</svg></button>`).join('')}</div>
-        <div class="label">Color del borde</div><div class="swatches">${sw(INK, sh.stroke, 'shape.stroke')}${customSw('shape.stroke', sh.stroke, INK)}</div>
+        <div class="label">Color del borde</div><div class="swatches">${sw(palOf('pen'), sh.stroke, 'shape.stroke')}${customSw('shape.stroke', sh.stroke, palOf('pen'))}</div>
         <div class="label">Relleno</div><div class="swatches">${sw(FILLS, sh.fill, 'shape.fill')}</div>
         <div class="label">Grosor</div>${widths('shape.w', sh.w, { s: 2, m: 3, l: 5 })}
         <div class="label">Trazo</div>${seg('shape.dashed', sh.dashed ? '1' : '0', [['0', 'Continuo'], ['1', 'Discontinuo']])}
@@ -801,6 +831,11 @@
     if (!b) return;
     if (b.dataset.set) {
       let val = b.dataset.val;
+      const pk = { 'pen.color': 'pen', 'hl.color': 'hl', 'shape.stroke': 'pen' }[b.dataset.set];
+      if (pk && b.classList.contains('on')) {
+        const i = palOf(pk).findIndex(([c]) => c === val);
+        if (i >= 0) { editPalette(pk, i, b.dataset.set); return; }
+      }
       if (b.dataset.set === 'shape.dashed') val = val === '1';
       setPath(b.dataset.set, val);
       if (b.dataset.set === 'finger') updateTouchMode();
@@ -816,6 +851,7 @@
     else if (act === 'paste') paste();
     else if (act === 'del') deleteSel();
     else if (act === 'clearpage') clearPage();
+    else if (act === 'palreset') { palReset(b.dataset.pal); renderPanel(); }
   }
   function onPanelChange(e) {
     const t = e.target;
@@ -1082,9 +1118,9 @@
   function pickColor(i) {
     const st = S();
     let t = st.tool;
-    if (t === 'select' && E.sel) { const c = INK[i]; if (c) { recolorSel(c[0]); A.toast('Color: ' + c[1], 1200); } return; }
+    if (t === 'select' && E.sel) { const c = palOf('pen')[i]; if (c) { recolorSel(c[0]); A.toast('Color: ' + c[1], 1200); } return; }
     if (t === 'eraser' || t === 'select') { setTool('pen'); t = 'pen'; }
-    const c = (t === 'hl' ? HLS : INK)[i];
+    const c = palOf(t === 'hl' ? 'hl' : 'pen')[i];
     if (!c) return;
     if (t === 'pen') st.pen.color = c[0]; else if (t === 'hl') st.hl.color = c[0]; else st.shape.stroke = c[0];
     A.saveSettings(); renderPanel();
