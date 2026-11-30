@@ -246,36 +246,45 @@
     const key = acctKey('libState');
     const st = await A.store.getMeta(key, null);
     const folders = await A.store.getMeta('folders', []);
+    const fTimes = await A.store.getMeta('folderTimes', {}), fDel = await A.store.getMeta('deletedFolders', {});
+    let rTimes = {}, rFDel = {};
     const tpls = await A.store.getMeta('customTemplates', []);
     const lDel = await A.store.getMeta('deletedTemplates', []);
     let rFolders = [], rTpls = [], rIds = [], rPal = null, rDel = [];
     if (file && file.name && file.name !== LIB_NAME) { try { await patchMeta(file.id, { name: LIB_NAME }); } catch (e) { /* no es grave */ } }
     if (file && (!st || st.version !== file.version)) {
       const p = await download(file.id, false);
-      rFolders = p.folders || []; rTpls = (p.templates || []).filter((t) => t && t.id); rIds = rTpls.map((t) => t.id); rPal = p.palette || null; rDel = p.deletedTemplates || [];
-    } else if (file) { rFolders = st.folders || []; rIds = st.tplIds || []; rPal = st.palette || null; rDel = st.delIds || []; }
+      rFolders = p.folders || []; rTpls = (p.templates || []).filter((t) => t && t.id); rIds = rTpls.map((t) => t.id); rPal = p.palette || null; rDel = p.deletedTemplates || []; rTimes = p.folderTimes || {}; rFDel = p.deletedFolders || {};
+    } else if (file) { rFolders = st.folders || []; rIds = st.tplIds || []; rPal = st.palette || null; rDel = st.delIds || []; rTimes = st.folderTimes || {}; rFDel = st.deletedFolders || {}; }
     // Paletas de colores: gana la última modificada (en cualquier equipo).
     let lPal = null; try { lPal = JSON.parse(localStorage.getItem('anotador.palette')); } catch (e) { /* nada */ }
     const lt = (lPal && lPal.t) || 0, rt = (rPal && rPal.t) || 0;
     let mPal = lPal && lt >= rt ? lPal : rPal;
     if (rPal && rt > lt) { try { localStorage.setItem('anotador.palette', JSON.stringify(rPal)); } catch (e) { /* nada */ } if (A.onPaletteSync) A.onPaletteSync(); }
-    const mFolders = Array.from(new Set(folders.concat(rFolders)));
+    // Carpetas: una ruta sigue existiendo salvo que se haya eliminado después de crearse (en cualquier equipo).
+    const maxMap = (a, b) => { const o = Object.assign({}, a); for (const k in b) o[k] = Math.max(o[k] || 0, b[k] || 0); return o; };
+    const mTimes = maxMap(fTimes, rTimes), mFDel = maxMap(fDel, rFDel);
+    const alive = (p) => !mFDel[p] || (mTimes[p] || 0) > mFDel[p];
+    const mFolders = Array.from(new Set(folders.concat(rFolders))).filter(alive);
     const sameSet = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
+    const sameMap = (a, b) => { const ka = Object.keys(a), kb = Object.keys(b); return ka.length === kb.length && ka.every((k) => a[k] === b[k]); };
     const mDel = Array.from(new Set(lDel.concat(rDel)));
     const have = new Set(tpls.map((t) => t.id));
     const mTpls = tpls.concat(rTpls.filter((t) => !have.has(t.id))).filter((t) => !mDel.includes(t.id));
     let changedLocal = false;
-    if (mFolders.length !== folders.length) { await A.store.setMeta('folders', mFolders); changedLocal = true; }
+    if (!sameSet(mFolders, folders)) { await A.store.setMeta('folders', mFolders); changedLocal = true; }
+    if (!sameMap(mTimes, fTimes)) await A.store.setMeta('folderTimes', mTimes);
+    if (!sameMap(mFDel, fDel)) { await A.store.setMeta('deletedFolders', mFDel); changedLocal = true; }
     if (!sameSet(mDel, lDel)) await A.store.setMeta('deletedTemplates', mDel);
     if (!sameSet(mTpls.map((t) => t.id), tpls.map((t) => t.id))) { await A.store.setMeta('customTemplates', mTpls); await A.loadCustomTemplates(); changedLocal = true; }
     const mIds = mTpls.map((t) => t.id);
     let version = file ? file.version : null;
-    if (!file || !sameSet(mFolders, rFolders) || !sameSet(mIds, rIds) || !sameSet(mDel, rDel) || ((mPal && mPal.t) || 0) !== rt) {
-      const body = { format: 'anotador-library', v: 1, folders: mFolders, templates: mTpls, deletedTemplates: mDel, palette: mPal || null };
+    if (!file || !sameSet(mFolders, rFolders) || !sameSet(mIds, rIds) || !sameSet(mDel, rDel) || !sameMap(mTimes, rTimes) || !sameMap(mFDel, rFDel) || ((mPal && mPal.t) || 0) !== rt) {
+      const body = { format: 'anotador-library', v: 1, folders: mFolders, folderTimes: mTimes, deletedFolders: mFDel, templates: mTpls, deletedTemplates: mDel, palette: mPal || null };
       const res = file ? await updateJson(file.id, {}, body) : await createJson({ name: LIB_NAME, parents: [root], mimeType: 'application/json', appProperties: { anotadorKind: 'library' } }, body);
       version = res.version;
     }
-    await A.store.setMeta(key, { version, folders: mFolders, tplIds: mIds, delIds: mDel, palette: mPal || null });
+    await A.store.setMeta(key, { version, folders: mFolders, folderTimes: mTimes, deletedFolders: mFDel, tplIds: mIds, delIds: mDel, palette: mPal || null });
     return changedLocal;
   }
 

@@ -191,9 +191,70 @@
     if (!name) return;
     const path = parent ? parent + SEP + name : name;
     if (L.folders.includes(path)) { A.toast('Ya existe una carpeta con ese nombre.'); goFolder(path); return; }
-    L.folders.push(path); await A.store.setMeta('folders', L.folders);
+    L.folders.push(path); await saveFolders([path], []);
     if (parent) { openSet.add(parent); saveOpen(); }
     goFolder(path); changed();
+  }
+  /* Guarda la lista de carpetas con la hora de creación/eliminación de cada ruta, para que la sincronización
+     sepa si una carpeta se creó o se eliminó en otro equipo. */
+  async function saveFolders(created, removed) {
+    const now = Date.now();
+    const times = await A.store.getMeta('folderTimes', {}), del = await A.store.getMeta('deletedFolders', {});
+    for (const p of created) times[p] = now;
+    for (const p of removed) del[p] = now;
+    await A.store.setMeta('folderTimes', times); await A.store.setMeta('deletedFolders', del);
+    await A.store.setMeta('folders', L.folders);
+  }
+  async function folderMenu(f) {
+    if (!f || f === '__all' || f === '__trash') return;
+    const act = await A.dialog({ kind: 'choose', title: pathLabel(f), text: '¿Qué quieres hacer con esta carpeta?', ok: 'Continuar', options: [['sub', 'Nueva subcarpeta'], ['rename', 'Cambiar el nombre'], ['delete', 'Eliminar carpeta']], value: 'rename' });
+    if (act === 'sub') newFolder(f); else if (act === 'rename') renameFolder(f); else if (act === 'delete') deleteFolder(f);
+  }
+  async function renameFolder(f) {
+    const n = await A.dialog({ kind: 'prompt', title: 'Cambiar el nombre de la carpeta', text: 'Nuevo nombre', value: baseOf(f) });
+    const name = (n || '').trim().replace(/\//g, '-');
+    if (!name || name === baseOf(f)) return;
+    const parent = parentOf(f), to = parent ? parent + SEP + name : name;
+    if (L.folders.includes(to)) { A.toast('Ya existe una carpeta con ese nombre aquí.'); return; }
+    const map = (p) => to + p.slice(f.length);
+    const olds = L.folders.filter((p) => isUnder(p, f));
+    L.folders = L.folders.map((p) => (isUnder(p, f) ? map(p) : p));
+    await saveFolders(olds.map(map), olds);
+    for (const d of L.all) if (d.folder && isUnder(d.folder, f)) { const doc = await A.store.getDoc(d.id); if (doc) { doc.folder = map(doc.folder); await A.store.putDoc(doc); } }
+    openSet = new Set([...openSet].map((p) => (isUnder(p, f) ? map(p) : p))); saveOpen();
+    if (L.folder !== '__all' && L.folder !== '__trash' && L.folder && isUnder(L.folder, f)) L.folder = map(L.folder);
+    A.toast('Carpeta renombrada.');
+    await refreshLibrary(); changed();
+  }
+  async function deleteFolder(f) {
+    const subs = L.folders.filter((p) => isUnder(p, f) && p !== f);
+    const docs = L.docs.filter((d) => d.folder && isUnder(d.folder, f));
+    const what = '«' + pathLabel(f) + '»' + (subs.length ? ' y sus ' + subs.length + (subs.length === 1 ? ' subcarpeta' : ' subcarpetas') : '');
+    const dest = parentOf(f);
+    let mode = 'move';
+    if (docs.length) {
+      mode = await A.dialog({
+        kind: 'choose', title: 'Eliminar carpeta', ok: 'Eliminar', danger: true,
+        text: 'Se eliminará ' + what + '. Contiene ' + (docs.length === 1 ? '1 documento' : docs.length + ' documentos') + '. ¿Qué hacemos con ' + (docs.length === 1 ? 'él' : 'ellos') + '?',
+        options: [['move', 'Pasarlos a ' + (dest ? '«' + pathLabel(dest) + '»' : '«Sin carpeta»')], ['trash', 'Enviarlos a la papelera']], value: 'move'
+      });
+    } else {
+      mode = (await A.dialog({ kind: 'confirm', title: 'Eliminar carpeta', text: 'Se eliminará ' + what + '. No tiene documentos.', ok: 'Eliminar', danger: true })) ? 'move' : null;
+    }
+    if (!mode) return;
+    const gone = L.folders.filter((p) => isUnder(p, f));
+    L.folders = L.folders.filter((p) => !isUnder(p, f));
+    await saveFolders([], gone);
+    const now = Date.now();
+    for (const d of docs) {
+      const doc = await A.store.getDoc(d.id); if (!doc) continue;
+      if (mode === 'trash') { doc.trashed = now; doc.folder = dest; } else doc.folder = dest;
+      await A.store.putDoc(doc);
+    }
+    for (const p of gone) openSet.delete(p); saveOpen();
+    if (L.folder !== '__all' && L.folder !== '__trash' && L.folder && isUnder(L.folder, f)) L.folder = dest || '__all';
+    A.toast(mode === 'trash' && docs.length ? 'Carpeta eliminada; sus documentos están en la papelera.' : 'Carpeta eliminada.', 3500);
+    await refreshLibrary(); changed();
   }
   function folderOptions() { return [['', 'Sin carpeta']].concat(folderTree().map((f) => [f, pathLabel(f)])); }
 
@@ -235,6 +296,7 @@
       $('#lib-title').innerHTML = parts.map((p, i) => i < parts.length - 1 ? `<button class="crumb" data-folder="${A.esc(parts.slice(0, i + 1).join(SEP))}">${A.esc(p)}</button><span class="crumb-sep">›</span>` : `<span>${A.esc(p)}</span>`).join('');
     } else $('#lib-title').textContent = inTrash ? 'Papelera' : L.folder === '__all' ? 'Recientes' : 'Sin carpeta';
     $('#btn-new-sub').classList.toggle('hidden', !realFolder);
+    $('#btn-folder-more').classList.toggle('hidden', !realFolder);
     const subs = realFolder && !L.query.trim() ? childrenOf(L.folder) : [];
     const sg = $('#sub-grid');
     sg.classList.toggle('hidden', !subs.length);
@@ -510,6 +572,17 @@
       if (b) goFolder(b.dataset.folder);
     };
     $('#btn-new-sub').onclick = () => newFolder(L.folder);
+    $('#btn-folder-more').onclick = () => folderMenu(L.folder);
+    // Clic derecho (PC) o pulsación larga (tableta) sobre una carpeta: sus opciones
+    const folderAt = (e) => { const b = e.target.closest('[data-folder]'); const f = b && b.dataset.folder; return f && f !== '__all' && f !== '__trash' ? f : null; };
+    for (const el of [$('#folders'), $('#sub-grid')]) {
+      el.addEventListener('contextmenu', (e) => { const f = folderAt(e); if (f) { e.preventDefault(); folderMenu(f); } });
+      let lp = null;
+      el.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse') return; const f = folderAt(e); if (!f) return; lp = setTimeout(() => { lp = 'done'; folderMenu(f); }, 550); });
+      const cancel = () => { if (lp && lp !== 'done') clearTimeout(lp); };
+      el.addEventListener('pointerup', cancel); el.addEventListener('pointercancel', cancel); el.addEventListener('pointermove', (e) => { if (Math.abs(e.movementX) + Math.abs(e.movementY) > 6) cancel(); });
+      el.addEventListener('click', (e) => { if (lp === 'done') { lp = null; e.stopPropagation(); e.preventDefault(); } }, true);
+    }
     $('#sub-grid').onclick = (e) => { const b = e.target.closest('[data-folder]'); if (b) goFolder(b.dataset.folder); };
     $('#lib-title').onclick = (e) => { const b = e.target.closest('[data-folder]'); if (b) goFolder(b.dataset.folder); };
     $('#doc-grid').onclick = (e) => {
