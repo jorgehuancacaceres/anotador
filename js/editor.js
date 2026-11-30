@@ -44,6 +44,7 @@
       try { E.pdf = await A.loadPdf(E.bytes); } catch (e) { console.error(e); A.toast('No se pudo leer el PDF.'); return; }
     }
     A.view = 'editor';
+    if (A.sync && A.auth && A.auth.signedIn()) A.sync.schedule(600); // traer lo último del otro equipo
     $('#library').classList.add('hidden');
     $('#editor').classList.remove('hidden');
     $('#doc-name').textContent = doc.name;
@@ -105,6 +106,34 @@
     try { await A.store.putDoc(E.doc); setStatus('saved'); if (A.sync) A.sync.schedule(); }
     catch (e) { console.error(e); setStatus('dirty'); A.toast('No se pudo guardar. Revisa el espacio del equipo.'); }
   }
+  A.editorFlush = async function () { if (E.saveTimer) await saveNow(); };
+  /* Cambios que llegan del otro equipo mientras el documento está abierto */
+  A.applyRemoteDoc = function (prev, next) {
+    if (!E.doc || E.doc.id !== next.id) return;
+    if (E.ptr) { setTimeout(() => A.applyRemoteDoc(prev, next), 150); return; }
+    const J = (x) => JSON.stringify(x || null);
+    const mineMoved = J(E.doc.ann) !== J(prev.ann) || J(E.doc.pages) !== J(prev.pages);
+    const target = mineMoved ? A.mergeDocs(prev, E.doc, next) : next;
+    const pagesChanged = J(E.doc.pages) !== J(target.pages);
+    const before = E.doc.ann;
+    E.doc.pages = target.pages; E.doc.ann = target.ann || {};
+    if (target.name !== E.doc.name) { E.doc.name = target.name; $('#doc-name').textContent = E.doc.name; }
+    E.doc.folder = target.folder || '';
+    if (!mineMoved) E.doc.updatedAt = next.updatedAt;
+    if (pagesChanged) {
+      const top = $('#viewport').scrollTop;
+      clearSel(); pdfPageCache = new Map(pdfPageCache);
+      buildPages(); $('#viewport').scrollTop = top; renderThumbs(); updateSub();
+    } else {
+      for (const v of E.views) {
+        if (J(before[v.page.id]) === J(E.doc.ann[v.page.id])) continue;
+        if (v.rendered) drawInk(v);
+        scheduleThumb(v.page.id);
+      }
+      if (E.sel) refreshSelBox();
+    }
+    if (mineMoved) dirty();
+  };
   window.addEventListener('beforeunload', (e) => { if (E.saveTimer) { saveNow(); e.preventDefault(); e.returnValue = ''; } });
   document.addEventListener('visibilitychange', () => { if (document.hidden && E.saveTimer) saveNow(); });
 

@@ -85,7 +85,46 @@
   const acctKey = (k) => k + ':' + ((A.auth.account() && A.auth.account().email) || '');
   const getState = (id) => A.store.getMeta(acctKey('sync') + ':' + id, null);
   const setState = (id, v) => A.store.setMeta(acctKey('sync') + ':' + id, v);
-  const clearState = (id) => A.store.setMeta(acctKey('sync') + ':' + id, null);
+  const clearState = (id) => { A.store.setMeta(acctKey('base') + ':' + id, null); return A.store.setMeta(acctKey('sync') + ':' + id, null); };
+  /* «base»: el contenido que este equipo y Drive tenían en común la última vez (para combinar cambios) */
+  const getBase = (id) => A.store.getMeta(acctKey('base') + ':' + id, null);
+  const setBase = (d) => A.store.setMeta(acctKey('base') + ':' + d.id, { pages: d.pages, ann: d.ann || {}, name: d.name, folder: d.folder || '', trashed: d.trashed || 0 });
+
+  /* Combina tres versiones (base, este equipo, otro equipo) objeto por objeto y página por página. */
+  const J = (x) => JSON.stringify(x === undefined ? null : x);
+  function mergeList(base, mine, theirs, key) {
+    const B = new Map(base.map((o) => [key(o), o])), M = new Map(mine.map((o) => [key(o), o])), T = new Map(theirs.map((o) => [key(o), o]));
+    const out = [];
+    for (const o of mine) {
+      const k = key(o), b = B.get(k), t = T.get(k);
+      if (b && !t) { if (J(o) !== J(b)) out.push(o); continue; } // borrado en el otro equipo (salvo que aquí se cambiara)
+      if (b && t && J(o) === J(b) && J(t) !== J(b)) { out.push(t); continue; } // solo cambió allá
+      out.push(o);
+    }
+    // lo nuevo del otro equipo, cerca de su vecino anterior
+    theirs.forEach((t, i) => {
+      const k = key(t);
+      if (M.has(k) || B.has(k)) return;
+      let at = out.length;
+      for (let j = i - 1; j >= 0; j--) { const pk = key(theirs[j]); const pos = out.findIndex((x) => key(x) === pk); if (pos >= 0) { at = pos + 1; break; } }
+      if (i === 0) at = 0;
+      out.splice(at, 0, t);
+    });
+    return out;
+  }
+  function mergeDocs(base, mine, theirs) {
+    base = base || { pages: [], ann: {} };
+    const pick = (f) => (J(mine[f]) === J(base[f]) ? theirs[f] : mine[f]);
+    const pages = mergeList(base.pages || [], mine.pages || [], theirs.pages || [], (p) => p.id);
+    const ann = {};
+    for (const p of pages) {
+      const a = mergeList((base.ann || {})[p.id] || [], (mine.ann || {})[p.id] || [], (theirs.ann || {})[p.id] || [], (o) => o.id);
+      if (a.length) ann[p.id] = a;
+    }
+    return Object.assign({}, mine, { pages, ann, name: pick('name'), folder: pick('folder') || '', trashed: pick('trashed') || 0 });
+  }
+  A.mergeDocs = mergeDocs;
+  const sameContent = (a, b) => J(a.pages) === J(b.pages) && J(a.ann || {}) === J(b.ann || {}) && a.name === b.name && (a.folder || '') === (b.folder || '') && (a.trashed || 0) === (b.trashed || 0);
 
   const safeName = (n) => String(n || 'Documento').replace(/[\\/:*?"<>|]+/g, '-').slice(0, 120);
   const jsonName = (d) => safeName(d.name) + ' · anotaciones.json';
@@ -135,6 +174,7 @@
       else if (ap.anotadorKind === 'library') libFile = f;
     }
     let changedLocal = false;
+    if (openId() && A.editorFlush) await A.editorFlush();
     const openNow = openId();
 
     // 1) documentos borrados en este equipo → a la papelera de Drive
@@ -175,9 +215,22 @@
       }
       if (!remoteChanged && !localChanged) continue;
       if (!remoteChanged && localChanged) { await upload(d, st, rem, remotePdf.get(d.id), root); continue; }
-      if (d.id === openNow) continue; // se resuelve al cerrar el documento
       if (!payload) payload = await download(rem.id, false);
-      if (!st && sameDoc(d, payload)) { await setState(d.id, stateFrom(d, rem, remotePdf.get(d.id))); continue; }
+      if (!st && sameDoc(d, payload)) { await setState(d.id, stateFrom(d, rem, remotePdf.get(d.id))); await setBase(d); continue; }
+      const base = await getBase(d.id);
+      if (localChanged && (base || d.id === openNow)) {
+        // cambiado en los dos lados: se combinan las dos versiones objeto por objeto
+        const theirs = docFromPayload(payload);
+        const m = mergeDocs(base, d, theirs);
+        m.updatedAt = Math.max(Date.now(), (d.updatedAt || 0) + 1, (theirs.updatedAt || 0) + 1);
+        if (theirs.hasPdf) m.hasPdf = true;
+        if (m.hasPdf && !(await A.store.getFile(d.id))) { const pf = remotePdf.get(d.id); if (pf) await A.store.putFile(d.id, await download(pf.id, true)); }
+        await A.store.putDoc(m);
+        await upload(m, st, rem, remotePdf.get(d.id), root);
+        if (d.id === openNow && A.applyRemoteDoc) A.applyRemoteDoc(d, m);
+        changedLocal = true;
+        continue;
+      }
       if (localChanged && sameInk(d, payload)) {
         // mismas anotaciones en los dos lados: no hace falta una copia; queda el nombre, carpeta y estado de este equipo
         await upload(d, st, rem, remotePdf.get(d.id), root);
@@ -196,7 +249,10 @@
       }
       // solo cambió en Drive: traer la versión de Drive
       const nd = docFromPayload(payload);
+      if (nd.hasPdf && !(await A.store.getFile(d.id))) { const pf = remotePdf.get(d.id); if (pf) await A.store.putFile(d.id, await download(pf.id, true)); }
       await A.store.putDoc(nd);
+      await setBase(nd);
+      if (d.id === openNow && A.applyRemoteDoc) A.applyRemoteDoc(d, nd);
       await setState(d.id, stateFrom(nd, rem, remotePdf.get(d.id) || (st && { id: st.pdfId })));
       changedLocal = true;
     }
@@ -213,6 +269,7 @@
       }
       await A.store.putDoc(d);
       await setState(id, stateFrom(d, rem, remotePdf.get(id)));
+      await setBase(d);
       changedLocal = true;
     }
 
@@ -240,6 +297,7 @@
       ? await updateJson(rem.id, { name: jsonName(d) }, body)
       : await createJson({ name: jsonName(d), parents: [root], mimeType: 'application/json', appProperties: { anotadorId: d.id, anotadorKind: 'doc' } }, body);
     await setState(d.id, stateFrom(d, res, pdf));
+    await setBase(d);
   }
 
   async function syncLibrary(file, root) {
@@ -471,7 +529,13 @@
     window.addEventListener('online', () => schedule(500));
     window.addEventListener('offline', () => { if (A.auth.signedIn()) setStateUI('offline'); });
     document.addEventListener('visibilitychange', () => { if (!document.hidden && A.auth.signedIn() && Date.now() - Y.lastSync > 20000) schedule(300); });
-    setInterval(() => { if (!document.hidden && A.auth.signedIn() && !running && Y.state !== 'auth') run(); }, 90000);
+    let lastTick = 0;
+    setInterval(() => {
+      if (document.hidden || !A.auth.signedIn() || running || Y.state === 'auth') return;
+      const every = openId() ? 20000 : 90000; // con un documento abierto se buscan cambios del otro equipo más seguido
+      if (Date.now() - Math.max(lastTick, Y.lastSync || 0) < every) return;
+      lastTick = Date.now(); run();
+    }, 5000);
     A.auth.preload();
     A.renderStatus();
     if (A.auth.signedIn()) schedule(600);
