@@ -6,6 +6,9 @@
   A.CONFIG = {
     googleClientId: '218223698870-d19gk83l06cv2urrg87b8ngk5hjqf5d0.apps.googleusercontent.com',
     driveScope: 'https://www.googleapis.com/auth/drive.file',
-    appVersion: '0.3.0'
+    // Selector de archivos de Google («Desde Google Drive»): número del proyecto y clave de API (pública, limitada a este sitio y a la API Picker).
+    googleAppId: '218223698870',
+    googleApiKey: '',
+    appVersion: '0.3.1'
   };
 })(window.A = window.A || {});

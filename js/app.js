@@ -275,7 +275,7 @@
       A.toast('Importando «' + f.name + '»…', 60000);
       try {
         const bytes = await f.arrayBuffer();
-        last = await A.importPdfBytes(bytes, f.name.replace(/\.pdf$/i, ''), L.folder === '__all' ? '' : L.folder);
+        last = await A.importPdfBytes(bytes, f.name.replace(/\.pdf$/i, ''), L.folder === '__all' || L.folder === '__trash' ? '' : L.folder);
       } catch (e) {
         console.error(e);
         A.toast(e && e.name === 'PasswordException' ? '«' + f.name + '» tiene contraseña y no se puede abrir.' : 'No se pudo importar «' + f.name + '».', 4000);
@@ -285,6 +285,69 @@
     A.toast(pdfs.length === 1 ? 'PDF importado.' : pdfs.length + ' PDF importados.');
     await refreshLibrary();
     if (pdfs.length === 1 && last) A.openDoc(last);
+  }
+
+  /* ---------- importar: menú y Google Drive ---------- */
+  function toggleImportMenu(show) {
+    const m = $('#import-menu'); if (!m) return;
+    const on = show === undefined ? m.classList.contains('hidden') : show;
+    m.classList.toggle('hidden', !on);
+    $('#btn-import').setAttribute('aria-expanded', on ? 'true' : 'false');
+  }
+  let pickerP = null;
+  function loadPicker() {
+    if (pickerP) return pickerP;
+    pickerP = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = 'https://apis.google.com/js/api.js'; s.async = true;
+      s.onload = () => gapi.load('picker', { callback: resolve, onerror: () => { pickerP = null; reject(new Error('picker')); } });
+      s.onerror = () => { pickerP = null; reject(new Error('offline')); };
+      document.head.appendChild(s);
+    });
+    return pickerP;
+  }
+  async function importFromDrive() {
+    if (!A.auth.configured()) { A.toast('La conexión con Google Drive aún no está configurada en esta versión.', 4000); return; }
+    if (!navigator.onLine) { A.toast('No hay conexión a internet.'); return; }
+    if (!A.auth.signedIn()) { await A.sync.connect(); if (!A.auth.signedIn()) return; }
+    if (!A.auth.token() && !(await A.auth.refresh(true))) { A.toast('No se pudo conectar con Google. Inténtalo de nuevo.'); return; }
+    try { await loadPicker(); } catch (e) { A.toast('No se pudo abrir Google Drive. Revisa tu conexión.'); return; }
+    const P = google.picker;
+    const view = new P.DocsView(P.ViewId.DOCS).setMimeTypes('application/pdf').setIncludeFolders(true).setSelectFolderEnabled(false).setMode(P.DocsViewMode.LIST);
+    const b = new P.PickerBuilder()
+      .addView(view)
+      .addView(new P.DocsView(P.ViewId.RECENTLY_PICKED).setMimeTypes('application/pdf'))
+      .enableFeature(P.Feature.MULTISELECT_ENABLED)
+      .setOAuthToken(A.auth.token())
+      .setAppId(A.CONFIG.googleAppId)
+      .setLocale('es')
+      .setTitle('Elige uno o varios PDF')
+      .setCallback((data) => { if (data[P.Response.ACTION] === P.Action.PICKED) importDriveFiles(data[P.Response.DOCUMENTS] || []); });
+    if (A.CONFIG.googleApiKey) b.setDeveloperKey(A.CONFIG.googleApiKey);
+    b.build().setVisible(true);
+  }
+  async function importDriveFiles(docs) {
+    const files = docs.filter((d) => (d[google.picker.Document.MIME_TYPE] || '') === 'application/pdf' || /\.pdf$/i.test(d[google.picker.Document.NAME] || ''));
+    if (!files.length) { A.toast('Solo se pueden importar archivos PDF.'); return; }
+    let last = null, ok = 0;
+    for (const f of files) {
+      const id = f[google.picker.Document.ID], name = (f[google.picker.Document.NAME] || 'Documento').replace(/\.pdf$/i, '');
+      A.toast('Descargando «' + name + '» de Google Drive…', 60000);
+      try {
+        if (!A.auth.token() && !(await A.auth.refresh(true))) throw new Error('auth');
+        const r = await fetch('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(id) + '?alt=media&supportsAllDrives=true', { headers: { Authorization: 'Bearer ' + A.auth.token() } });
+        if (!r.ok) throw new Error('drive ' + r.status);
+        last = await A.importPdfBytes(await r.arrayBuffer(), name, L.folder === '__all' || L.folder === '__trash' ? '' : L.folder);
+        ok++;
+      } catch (e) {
+        console.error(e);
+        A.toast(e && e.name === 'PasswordException' ? '«' + name + '» tiene contraseña y no se puede abrir.' : 'No se pudo traer «' + name + '» de Google Drive.', 5000);
+      }
+    }
+    if (!ok) return;
+    A.toast(ok === 1 ? 'PDF importado desde Google Drive.' : ok + ' PDF importados desde Google Drive.');
+    await refreshLibrary(); changed();
+    if (ok === 1 && last) A.openDoc(last);
   }
 
   A.importPdfBytes = async function (bytes, name, folder) {
@@ -379,7 +442,14 @@
   }
 
   function bindLibrary() {
-    $('#btn-import').onclick = () => $('#file-pdf').click();
+    $('#btn-import').onclick = (e) => { e.stopPropagation(); toggleImportMenu(); };
+    $('#import-menu').onclick = (e) => {
+      const b = e.target.closest('[data-src]'); if (!b) return;
+      toggleImportMenu(false);
+      if (b.dataset.src === 'device') $('#file-pdf').click(); else importFromDrive();
+    };
+    document.addEventListener('pointerdown', (e) => { if (!e.target.closest('.drop-wrap')) toggleImportMenu(false); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') toggleImportMenu(false); });
     $('#file-pdf').onchange = (e) => { const f = e.target.files; if (f && f.length) importFiles(f); e.target.value = ''; };
     $('#btn-new-notebook').onclick = newNotebook;
     $('#lib-search').oninput = (e) => { L.query = e.target.value; renderDocs(); };

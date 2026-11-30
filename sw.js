@@ -1,9 +1,9 @@
 /* Anotador — funciona sin conexión: guarda la app en caché y la actualiza cuando hay red. */
-const CACHE = 'anotador-v13';
+const CACHE = 'anotador-v14';
 const FILES = ['./', './index.html', './app.css', './manifest.webmanifest',
   './lib/pdf.min.js', './lib/pdf.worker.min.js', './lib/pdf-lib.min.js',
   './js/config.js', './js/store.js', './js/auth.js', './js/sync.js', './js/templates.js', './js/ink.js', './js/export.js', './js/editor.js', './js/app.js',
-  './icons/icon-128.png', './icons/icon-192.png', './icons/icon-512.png'];
+  './icons/sn-icon-128.png', './icons/sn-icon-192.png', './icons/sn-icon-512.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
