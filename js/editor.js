@@ -505,8 +505,11 @@
   }
 
   /* ----- forma del puntero según la herramienta ----- */
-  function svgCursor(svg, w, h, hx, hy, fallback) {
-    return 'url("data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + ' ' + h + '">' + svg + '</svg>') + '") ' + hx + ' ' + hy + ', ' + fallback;
+  /* Tamaño de los punteros de herramienta (se ven mejor al compartir pantalla). El navegador admite hasta 128 px. */
+  const CUR_K = 2;
+  function svgCursor(svg, w, h, hx, hy, fallback, noScale) {
+    const k = noScale ? 1 : CUR_K;
+    return 'url("data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="' + Math.round(w * k) + '" height="' + Math.round(h * k) + '" viewBox="0 0 ' + w + ' ' + h + '">' + svg + '</svg>') + '") ' + Math.round(hx * k) + ' ' + Math.round(hy * k) + ', ' + fallback;
   }
   const OUT = 'stroke="#fff" stroke-width="3.2" stroke-linejoin="round" fill="none"';
   const LINE = 'stroke="#1F2937" stroke-width="1.3" stroke-linejoin="round"';
@@ -525,7 +528,7 @@
       if (st.eraser.mode === 'zone') {
         const r = Math.max(4, Math.min(60, R_ERASE[st.eraser.size] * E.zoom));
         const n = Math.ceil(r * 2 + 6), c = n / 2;
-        return svgCursor(`<circle cx="${c}" cy="${c}" r="${r}" fill="rgba(255,255,255,.35)" stroke="#fff" stroke-width="3"/><circle cx="${c}" cy="${c}" r="${r}" fill="none" stroke="#374151" stroke-width="1.2"/><circle cx="${c}" cy="${c}" r="1.2" fill="#374151"/>`, n, n, Math.round(c), Math.round(c), 'cell');
+        return svgCursor(`<circle cx="${c}" cy="${c}" r="${r}" fill="rgba(255,255,255,.35)" stroke="#fff" stroke-width="3"/><circle cx="${c}" cy="${c}" r="${r}" fill="none" stroke="#374151" stroke-width="1.2"/><circle cx="${c}" cy="${c}" r="1.2" fill="#374151"/>`, n, n, Math.round(c), Math.round(c), 'cell', true);
       }
       const body = 'M3 21 L17 7 L27 17 L13 31 Z';
       return svgCursor(`<path d="${body}" ${OUT}/><path d="M10 14 L17 7 L27 17 L20 24 Z" fill="#F9A8D4" ${LINE}/><path d="M3 21 L10 14 L20 24 L13 31 Z" fill="#fff" ${LINE}/>`, 32, 32, 6, 27, 'cell');
@@ -1532,6 +1535,33 @@
     }, { passive: false });
   }
 
+  /* Botón central del ratón: arrastrar la hoja con una mano (en vez del deslizador de Windows) */
+  function bindMiddlePan() {
+    const vp = $('#viewport');
+    let drag = null;
+    // evita el «autoscroll» del navegador al pulsar la rueda
+    vp.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); });
+    vp.addEventListener('auxclick', (e) => { if (e.button === 1) e.preventDefault(); });
+    vp.addEventListener('pointerdown', (e) => {
+      if (e.pointerType !== 'mouse' || e.button !== 1) return;
+      e.preventDefault(); e.stopPropagation();
+      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, sl: vp.scrollLeft, st: vp.scrollTop };
+      try { vp.setPointerCapture(e.pointerId); } catch (er) { /* nada */ }
+      document.body.classList.add('grabbing');
+    }, true);
+    vp.addEventListener('pointermove', (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      vp.scrollLeft = drag.sl - (e.clientX - drag.x);
+      vp.scrollTop = drag.st - (e.clientY - drag.y);
+    });
+    const end = (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      try { vp.releasePointerCapture(drag.id); } catch (er) { /* nada */ }
+      drag = null; document.body.classList.remove('grabbing');
+    };
+    vp.addEventListener('pointerup', end); vp.addEventListener('pointercancel', end);
+  }
+
   /* ================= enlaces ================= */
   A.initEditor = function () {
     const pages = $('#pages');
@@ -1543,6 +1573,7 @@
     pages.addEventListener('contextmenu', (e) => e.preventDefault());
     $('#viewport').addEventListener('scroll', onScroll, { passive: true });
     $('#viewport').addEventListener('pointerdown', (e) => { if (!e.target.closest('.page') && S().tool === 'select') clearSel(); });
+    bindMiddlePan();
     bindTouchGestures();
 
     $('#toolbar').addEventListener('click', (e) => {
