@@ -39,9 +39,82 @@
     ];
   }
 
-  /* Contornos de una forma como polilíneas [[x,y],...] (para pintar, tocar y exportar) */
-  I.shapePolylines = function (o, dense) {
+  /* Geometría de una forma: rellenos (polígonos, con sombra k) y líneas (ocultas = aristas de atrás).
+     Todo ya girado según o.rot (radianes, alrededor del centro del rectángulo x1..y2). */
+  function rotFn(o) {
+    if (!o.rot) return null;
+    const cx = (o.x1 + o.x2) / 2, cy = (o.y1 + o.y2) / 2, c = Math.cos(o.rot), s = Math.sin(o.rot);
+    return (p) => [cx + (p[0] - cx) * c - (p[1] - cy) * s, cy + (p[0] - cx) * s + (p[1] - cy) * c];
+  }
+  function arc(cx, cy, rx, ry, t0, t1) {
+    const n = Math.max(12, Math.ceil((Math.abs(t1 - t0) * (rx + ry)) / 6)), pl = [];
+    for (let i = 0; i <= n; i++) { const t = t0 + ((t1 - t0) * i) / n; pl.push([cx + rx * Math.cos(t), cy + ry * Math.sin(t)]); }
+    return pl;
+  }
+  const SOLIDS = ['rect', 'ellipse', 'tri', 'cube', 'cyl', 'cone'];
+  I.SOLIDS = SOLIDS;
+  I.shapeGeom = function (o) {
     const x1 = Math.min(o.x1, o.x2), x2 = Math.max(o.x1, o.x2), y1 = Math.min(o.y1, o.y2), y2 = Math.max(o.y1, o.y2);
+    const w = x2 - x1, h = y2 - y1, cx = (x1 + x2) / 2;
+    const fills = [], lines = [];
+    const L = (pl, extra) => lines.push(Object.assign({ pl }, extra || {}));
+    switch (o.shape) {
+      case 'line': L([[o.x1, o.y1], [o.x2, o.y2]]); break;
+      case 'arrow': L([[o.x1, o.y1], [o.x2, o.y2]]); L(arrowHead(o.x1, o.y1, o.x2, o.y2, o.width), { head: true }); break;
+      case 'rect': { const p = [[x1, y1], [x2, y1], [x2, y2], [x1, y2], [x1, y1]]; fills.push({ poly: p, k: 0 }); L(p); break; }
+      case 'tri': { const p = [[cx, y1], [x2, y2], [x1, y2], [cx, y1]]; fills.push({ poly: p, k: 0 }); L(p); break; }
+      case 'ellipse': { const p = arc(cx, (y1 + y2) / 2, w / 2, h / 2, 0, Math.PI * 2); fills.push({ poly: p, k: 0 }); L(p); break; }
+      case 'axes':
+        L([[x1, y1], [x1, y2], [x2, y2]]);
+        L(arrowHead(x1, y2, x1, y1, o.width), { head: true });
+        L(arrowHead(x1, y2, x2, y2, o.width), { head: true });
+        break;
+      case 'cube': {
+        // prisma en perspectiva caballera: estirándolo se vuelve un paralelepípedo
+        const d = Math.min(w, h) * 0.28;
+        const A1 = [x1, y1 + d], B = [x2 - d, y1 + d], C = [x2 - d, y2], D = [x1, y2];
+        const A2 = [x1 + d, y1], B2 = [x2, y1], C2 = [x2, y2 - d], D2 = [x1 + d, y2 - d];
+        fills.push({ poly: [A1, B, C, D, A1], k: 0 }, { poly: [A1, A2, B2, B, A1], k: 0.35 }, { poly: [B, B2, C2, C, B], k: -0.14 });
+        L([A1, B, C, D, A1]); L([A1, A2, B2, B]); L([B2, C2, C]);
+        L([A2, D2], { hidden: true }); L([D2, C2], { hidden: true }); L([D2, D], { hidden: true });
+        break;
+      }
+      case 'cyl': {
+        const rx = w / 2, ry = Math.min(w * 0.18, h / 4), ty = y1 + ry, by = y2 - ry;
+        const front = arc(cx, by, rx, ry, Math.PI, 0);
+        fills.push({ poly: [[x1, ty], ...front.map((p) => p), [x2, ty], ...arc(cx, ty, rx, ry, 0, Math.PI)], k: 0 });
+        fills.push({ poly: arc(cx, ty, rx, ry, 0, Math.PI * 2), k: 0.35 });
+        L(arc(cx, ty, rx, ry, 0, Math.PI * 2));
+        L([[x1, ty], [x1, by]]); L([[x2, ty], [x2, by]]);
+        L(arc(cx, by, rx, ry, 0, Math.PI));
+        L(arc(cx, by, rx, ry, Math.PI, Math.PI * 2), { hidden: true });
+        break;
+      }
+      case 'cone': {
+        const rx = w / 2, ry = Math.min(w * 0.18, h / 4), by = y2 - ry, apex = [cx, y1];
+        fills.push({ poly: [apex, ...arc(cx, by, rx, ry, Math.PI, 0), apex], k: 0 });
+        L([[x1, by], apex, [x2, by]]);
+        L(arc(cx, by, rx, ry, 0, Math.PI));
+        L(arc(cx, by, rx, ry, Math.PI, Math.PI * 2), { hidden: true });
+        break;
+      }
+    }
+    const r = rotFn(o);
+    if (r) { for (const f of fills) f.poly = f.poly.map(r); for (const l of lines) l.pl = l.pl.map(r); }
+    return { fills, lines };
+  };
+  I.hasFill = (o) => o.type === 'shape' && !!o.fill && o.fill !== 'none' && SOLIDS.includes(o.shape);
+  I.hasStroke = (o) => o.stroke && o.stroke !== 'none';
+  /* Tono de relleno: k>0 aclara, k<0 oscurece */
+  I.shade = function (hex, k) {
+    if (!k || !/^#[0-9a-f]{6}$/i.test(hex)) return hex;
+    const n = parseInt(hex.slice(1), 16), t = k > 0 ? 255 : 0, a = Math.abs(k);
+    const c = [n >> 16, (n >> 8) & 255, n & 255].map((v) => Math.round(v + (t - v) * a));
+    return '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('');
+  };
+
+  /* Contornos de una forma como polilíneas [[x,y],...] (para tocar, borrar y calcular el recuadro) */
+  I.shapePolylines = function (o, dense) {
     const step = dense ? 2 : 0;
     const densify = (pl) => {
       if (!step) return pl;
@@ -53,35 +126,25 @@
       }
       return out;
     };
-    switch (o.shape) {
-      case 'line': return [densify([[o.x1, o.y1], [o.x2, o.y2]])];
-      case 'arrow': return [densify([[o.x1, o.y1], [o.x2, o.y2]]), densify(arrowHead(o.x1, o.y1, o.x2, o.y2, o.width))];
-      case 'rect': return [densify([[x1, y1], [x2, y1], [x2, y2], [x1, y2], [x1, y1]])];
-      case 'tri': return [densify([[(x1 + x2) / 2, y1], [x2, y2], [x1, y2], [(x1 + x2) / 2, y1]])];
-      case 'ellipse': {
-        const cx = (x1 + x2) / 2, cy = (y1 + y2) / 2, rx = (x2 - x1) / 2, ry = (y2 - y1) / 2;
-        const n = Math.max(24, Math.ceil((Math.PI * (rx + ry)) / (dense ? 2 : 6)));
-        const pl = [];
-        for (let i = 0; i <= n; i++) { const t = (i / n) * Math.PI * 2; pl.push([cx + rx * Math.cos(t), cy + ry * Math.sin(t)]); }
-        return [pl];
-      }
-      case 'axes': return [
-        densify([[x1, y1], [x1, y2], [x2, y2]]),
-        densify(arrowHead(x1, y2, x1, y1, o.width)),
-        densify(arrowHead(x1, y2, x2, y2, o.width))
-      ];
-    }
-    return [];
+    const g = I.shapeGeom(o);
+    const pls = g.lines.map((l) => densify(l.pl));
+    if (!pls.length && g.fills.length) pls.push(densify(g.fills[0].poly));
+    return pls;
   };
 
   function imgRect(o) { return { x1: Math.min(o.x1, o.x2), y1: Math.min(o.y1, o.y2), x2: Math.max(o.x1, o.x2), y2: Math.max(o.y1, o.y2) }; }
   I.imgRect = imgRect;
+  function imgCorners(o) {
+    const r = imgRect(o), p = [[r.x1, r.y1], [r.x2, r.y1], [r.x2, r.y2], [r.x1, r.y2]], f = rotFn(o);
+    return f ? p.map(f) : p;
+  }
+  I.imgCorners = imgCorners;
   I.points = function (o) {
     if (o.type === 'stroke') return o.pts;
     if (o.type === 'image') {
-      const r = imgRect(o), pts = [];
+      const r = imgRect(o), pts = [], f = rotFn(o);
       for (let i = 0; i <= 6; i++) for (let j = 0; j <= 6; j++) pts.push([r.x1 + ((r.x2 - r.x1) * i) / 6, r.y1 + ((r.y2 - r.y1) * j) / 6]);
-      return pts;
+      return f ? pts.map(f) : pts;
     }
     const pts = [];
     for (const pl of I.shapePolylines(o, true)) for (const p of pl) pts.push(p);
@@ -89,7 +152,11 @@
   };
 
   I.bbox = function (o) {
-    if (o.type === 'image') return imgRect(o);
+    if (o.type === 'image') {
+      if (!o.rot) return imgRect(o);
+      const c = imgCorners(o), xs = c.map((p) => p[0]), ys = c.map((p) => p[1]);
+      return { x1: Math.min(...xs), y1: Math.min(...ys), x2: Math.max(...xs), y2: Math.max(...ys) };
+    }
     let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
     const pts = o.type === 'stroke' ? o.pts : I.shapePolylines(o).flat();
     for (const p of pts) { if (p[0] < x1) x1 = p[0]; if (p[0] > x2) x2 = p[0]; if (p[1] < y1) y1 = p[1]; if (p[1] > y2) y2 = p[1]; }
@@ -111,16 +178,19 @@
   I.hit = function (o, x, y, r) {
     const b = I.bbox(o);
     if (x < b.x1 - r || x > b.x2 + r || y < b.y1 - r || y > b.y2 + r) return false;
-    if (o.type === 'image') return true;
+    if (o.type === 'image') {
+      if (!o.rot) return true;
+      const r = imgRect(o), cx = (r.x1 + r.x2) / 2, cy = (r.y1 + r.y2) / 2, c = Math.cos(-o.rot), s = Math.sin(-o.rot);
+      const lx = cx + (x - cx) * c - (y - cy) * s, ly = cy + (x - cx) * s + (y - cy) * c;
+      return lx >= r.x1 - r && lx <= r.x2 + r && ly >= r.y1 - r && ly <= r.y2 + r;
+    }
     const rr = r + (o.width || 1) / 2;
     const lines = o.type === 'stroke' ? [o.pts] : I.shapePolylines(o);
     for (const pl of lines) {
       if (pl.length === 1 && Math.hypot(pl[0][0] - x, pl[0][1] - y) <= rr) return true;
       for (let i = 1; i < pl.length; i++) if (distSeg(x, y, pl[i - 1][0], pl[i - 1][1], pl[i][0], pl[i][1]) <= rr) return true;
     }
-    if (o.type === 'shape' && o.fill && o.fill !== 'none' && ['rect', 'ellipse', 'tri'].includes(o.shape)) {
-      if (pointInPoly(x, y, I.shapePolylines(o)[0])) return true;
-    }
+    if (I.hasFill(o)) for (const f of I.shapeGeom(o).fills) if (pointInPoly(x, y, f.poly)) return true;
     return false;
   };
 
@@ -151,7 +221,24 @@
     return { ...o, x1: a[0], y1: a[1], x2: b[0], y2: b[1] };
   };
   I.move = (o, dx, dy) => I.transform(o, (x, y) => [x + dx, y + dy]);
-  I.scale = (o, ax, ay, sx, sy) => I.transform(o, (x, y) => [ax + (x - ax) * sx, ay + (y - ay) * sy]);
+  I.scale = (o, ax, ay, sx, sy) => {
+    const t = I.transform(o, (x, y) => [ax + (x - ax) * sx, ay + (y - ay) * sy]);
+    if (t.rot && sx * sy < 0) t.rot = -t.rot;
+    return t;
+  };
+  /* Girar a radianes alrededor de (cx, cy). Trazos y líneas se giran punto por punto;
+     las figuras e imágenes guardan el giro en «rot». */
+  I.rotate = function (o, cx, cy, a) {
+    const c = Math.cos(a), s = Math.sin(a);
+    const f = (x, y) => [cx + (x - cx) * c - (y - cy) * s, cy + (x - cx) * s + (y - cy) * c];
+    if (o.type === 'stroke' || (o.type === 'shape' && (o.shape === 'line' || o.shape === 'arrow'))) return I.transform(o, f);
+    const mx = (o.x1 + o.x2) / 2, my = (o.y1 + o.y2) / 2, [nx, ny] = f(mx, my);
+    let rot = (o.rot || 0) + a;
+    rot = Math.atan2(Math.sin(rot), Math.cos(rot));
+    const out = { ...o, x1: o.x1 + nx - mx, x2: o.x2 + nx - mx, y1: o.y1 + ny - my, y2: o.y2 + ny - my, rot };
+    if (Math.abs(rot) < 1e-4) delete out.rot;
+    return out;
+  };
 
   /* ---------- borrado por zona ----------
      Quita la parte de cada trazo que cae dentro del círculo (x,y,r).
@@ -163,6 +250,7 @@
       if (o.type === 'image' || (hlOnly && !(o.type === 'stroke' && o.tool === 'hl'))) { out.push(o); continue; }
       if (!I.hit(o, x, y, r)) { out.push(o); continue; }
       changed = true;
+      if (o.type === 'shape' && !I.hasStroke(o)) continue; // sin borde: se quita completa
       let strokes;
       if (o.type === 'stroke') strokes = [o];
       else strokes = I.shapePolylines(o, true).map((pl) => ({ id: A.uid(), type: 'stroke', tool: 'pen', color: o.stroke, width: o.width, pts: pl.map((p) => [p[0], p[1], 1]) }));
@@ -274,20 +362,30 @@
     ctx.restore();
   };
 
+  /* Qué líneas se pintan y con qué guiones (las aristas ocultas solo se ven sin relleno) */
+  I.shapeStrokes = function (o, g) {
+    const fill = I.hasFill(o), out = [];
+    for (const l of g.lines) {
+      if (l.hidden && fill) continue;
+      const dash = l.hidden ? [o.width * 2 + 2, o.width * 2 + 2] : o.dashed && !l.head ? [o.width * 3 + 2, o.width * 2 + 3] : null;
+      out.push({ pl: l.pl, dash, thin: !!l.hidden });
+    }
+    return out;
+  };
   I.drawShape = function (ctx, o) {
     ctx.save();
-    ctx.lineWidth = o.width; ctx.strokeStyle = o.stroke; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    if (o.dashed) ctx.setLineDash([o.width * 3 + 2, o.width * 2 + 3]);
-    const pls = I.shapePolylines(o);
-    if (o.fill && o.fill !== 'none' && ['rect', 'ellipse', 'tri'].includes(o.shape)) {
-      ctx.fillStyle = o.fill; ctx.beginPath();
-      pls[0].forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    const g = I.shapeGeom(o);
+    if (I.hasFill(o)) for (const f of g.fills) {
+      ctx.fillStyle = I.shade(o.fill, f.k); ctx.beginPath();
+      f.poly.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
       ctx.closePath(); ctx.fill();
     }
-    pls.forEach((pl, k) => {
-      if (k > 0) ctx.setLineDash([]);
-      ctx.beginPath(); pl.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.stroke();
-    });
+    if (I.hasStroke(o)) for (const l of I.shapeStrokes(o, g)) {
+      ctx.strokeStyle = o.stroke; ctx.lineWidth = l.thin ? Math.max(1, o.width * 0.7) : o.width;
+      ctx.setLineDash(l.dash || []);
+      ctx.beginPath(); l.pl.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.stroke();
+    }
     ctx.restore();
   };
 
@@ -313,7 +411,10 @@
     const im = I.imageFor(o.src);
     if (!im) return;
     const r = imgRect(o);
-    ctx.drawImage(im, r.x1, r.y1, r.x2 - r.x1, r.y2 - r.y1);
+    if (!o.rot) { ctx.drawImage(im, r.x1, r.y1, r.x2 - r.x1, r.y2 - r.y1); return; }
+    const w = r.x2 - r.x1, h = r.y2 - r.y1;
+    ctx.save(); ctx.translate(r.x1 + w / 2, r.y1 + h / 2); ctx.rotate(o.rot);
+    ctx.drawImage(im, -w / 2, -h / 2, w, h); ctx.restore();
   };
   /* Las imágenes van debajo de la tinta y del resaltador (como si fueran parte de la hoja) */
   I.renderImages = function (ctx, objs, hideIds) {

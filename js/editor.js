@@ -23,7 +23,7 @@
   A.onPaletteSync = () => { if (A.view === 'editor') renderPanel(); };
   const palEdited = (kind) => palOf(kind).some(([c], i) => c !== (kind === 'hl' ? HLS : INK)[i][0]);
   const penBtnSeen = () => { try { return localStorage.getItem('anotador.penBtn') === '1'; } catch (e) { return false; } };
-  const FILLS = [['none', 'Sin relleno'], ['#FEF3C7', 'Amarillo claro'], ['#DBEAFE', 'Azul claro'], ['#DCFCE7', 'Verde claro'], ['#FCE7F3', 'Rosado claro'], ['#E5E7EB', 'Gris claro']];
+  const FILLS = [['none', 'Sin relleno'], ['#FFFFFF', 'Blanco'], ['#FEF3C7', 'Amarillo claro'], ['#DBEAFE', 'Azul claro'], ['#DCFCE7', 'Verde claro'], ['#FCE7F3', 'Rosado claro'], ['#E5E7EB', 'Gris claro']];
   const W_PEN = { s: 1.2, m: 2.2, l: 3.8 }, W_HL = { s: 8, m: 13, l: 20 }, W_SHAPE = { s: 1.2, m: 2, l: 3.2 }, R_ERASE = { s: 5, m: 11, l: 20 };
 
   const E = (A.E = {
@@ -490,7 +490,9 @@
       if (E.sel && E.sel.box && pageEl._v.page.id === E.sel.pageId) {
         const [x, y] = local(pageEl._v, e);
         const h = handleAt(x, y), b = E.sel.box;
-        if (h >= 0) cur = h % 2 === 0 ? 'nwse-resize' : 'nesw-resize';
+        if (h === 8) cur = ROT_CURSOR;
+        else if (h >= 4) cur = h % 2 === 0 ? 'ns-resize' : 'ew-resize';
+        else if (h >= 0) cur = h % 2 === 0 ? 'nwse-resize' : 'nesw-resize';
         else if (x >= b.x1 && x <= b.x2 && y >= b.y1 && y <= b.y2) cur = 'move';
       }
       pageEl.style.cursor = cur; hoverEl = cur ? pageEl : null;
@@ -512,6 +514,8 @@
     return 'url("data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="' + Math.round(w * k) + '" height="' + Math.round(h * k) + '" viewBox="0 0 ' + w + ' ' + h + '">' + svg + '</svg>') + '") ' + Math.round(hx * k) + ' ' + Math.round(hy * k) + ', ' + fallback;
   }
   const OUT = 'stroke="#fff" stroke-width="3.2" stroke-linejoin="round" fill="none"';
+  const ROT_ARC = 'M6 13 A7 7 0 1 1 13 20 M3 10 L6 13.5 L9.5 10.5 M16 17 L13 20 L16.5 23';
+  const ROT_CURSOR = 'url("data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 26 26"><path d="' + ROT_ARC + '" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/><path d="' + ROT_ARC + '" fill="none" stroke="#111827" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>') + '") 14 14, grab';
   const LINE = 'stroke="#1F2937" stroke-width="1.3" stroke-linejoin="round"';
   function toolCursor() {
     const st = S();
@@ -534,8 +538,8 @@
       return svgCursor(`<path d="${body}" ${OUT}/><path d="M10 14 L17 7 L27 17 L20 24 Z" fill="#F9A8D4" ${LINE}/><path d="M3 21 L10 14 L20 24 L13 31 Z" fill="#fff" ${LINE}/>`, 32, 32, 6, 27, 'cell');
     }
     if (t === 'shapes') {
-      const k = st.shape.kind, col = st.shape.stroke;
-      const ic = { line: 'M19 30 L30 19', arrow: 'M19 30 L30 19 M24 19 H30 V25', rect: 'M18 21 H30 V30 H18 Z', ellipse: 'M24 21 A6 4.5 0 1 1 23.9 21 Z', tri: 'M24 19 L30 30 H18 Z', axes: 'M19 18 V30 H31' }[k] || 'M18 21 H30 V30 H18 Z';
+      const k = st.shape.kind, col = st.shape.stroke === 'none' ? (st.shape.fill !== 'none' ? st.shape.fill : '#1F2937') : st.shape.stroke;
+      const ic = { line: 'M19 30 L30 19', arrow: 'M19 30 L30 19 M24 19 H30 V25', rect: 'M18 21 H30 V30 H18 Z', ellipse: 'M24 21 A6 4.5 0 1 1 23.9 21 Z', tri: 'M24 19 L30 30 H18 Z', axes: 'M19 18 V30 H31', cube: 'M18 22 H26 V30 H18 Z M18 22 L21 19 H29 V27 L26 30 M26 22 L29 19', cyl: 'M18 21 A6 2 0 1 0 30 21 A6 2 0 1 0 18 21 M18 21 V29 M30 21 V29 M18 29 A6 2 0 0 0 30 29', cone: 'M24 18 L18 29 M24 18 L30 29 M18 29 A6 2 0 0 0 30 29' }[k] || 'M18 21 H30 V30 H18 Z';
       const cross = 'M10 1 V8 M10 12 V19 M1 10 H8 M12 10 H19';
       return svgCursor(`<path d="${cross}" stroke="#fff" stroke-width="3.4"/><path d="${cross}" stroke="#111827" stroke-width="1.4"/><path d="${ic}" fill="none" stroke="#fff" stroke-width="3.6" stroke-linejoin="round"/><path d="${ic}" fill="none" stroke="${col}" stroke-width="1.8" stroke-linejoin="round"/>`, 32, 32, 10, 10, 'crosshair');
     }
@@ -548,7 +552,11 @@
   /* ----- formas ----- */
   function currentShape(sh) {
     const st = S().shape;
-    return { id: A.uid(), type: 'shape', shape: st.kind, x1: sh.x1, y1: sh.y1, x2: sh.x2, y2: sh.y2, stroke: st.stroke, fill: st.fill, width: W_SHAPE[st.w], dashed: st.dashed };
+    let stroke = st.stroke, fill = st.fill;
+    const solid = A.ink.SOLIDS.includes(st.kind);
+    if (stroke === 'none' && (!solid || fill === 'none')) stroke = st.lastStroke || '#1F2937'; // líneas y ejes siempre llevan trazo
+    if (!solid) fill = 'none';
+    return { id: A.uid(), type: 'shape', shape: st.kind, x1: sh.x1, y1: sh.y1, x2: sh.x2, y2: sh.y2, stroke, fill, width: W_SHAPE[st.w], dashed: st.dashed };
   }
   function constrain(sh) {
     const k = S().shape.kind;
@@ -572,10 +580,21 @@
   }
 
   /* ================= selección ================= */
+  /* Tiradores: 0-3 esquinas, 4-7 lados (arriba, derecha, abajo, izquierda), 8 girar */
+  const ROT_OFF = 30;
+  function selHandles(b) {
+    const z = E.zoom, mx = (b.x1 + b.x2) / 2, my = (b.y1 + b.y2) / 2;
+    const v = E.byId.get(E.sel.pageId), ph = v ? v.page.h : Infinity;
+    const below = b.y2 + (ROT_OFF + 12) / z < ph;
+    const rot = below ? [mx, b.y2 + ROT_OFF / z] : [mx, b.y1 - ROT_OFF / z];
+    const sides = (b.x2 - b.x1) * z > 44 || (b.y2 - b.y1) * z > 44;
+    return { pts: [[b.x1, b.y1], [b.x2, b.y1], [b.x2, b.y2], [b.x1, b.y2], [mx, b.y1], [b.x2, my], [mx, b.y2], [b.x1, my], rot], sides, below };
+  }
   function handleAt(x, y) {
-    const b = E.sel.box, r = 12 / E.zoom;
-    const hs = [[b.x1, b.y1], [b.x2, b.y1], [b.x2, b.y2], [b.x1, b.y2]];
-    for (let i = 0; i < 4; i++) if (Math.hypot(hs[i][0] - x, hs[i][1] - y) <= r) return i;
+    const b = E.sel.box, r = 13 / E.zoom, H = selHandles(b);
+    if (Math.hypot(H.pts[8][0] - x, H.pts[8][1] - y) <= r) return 8;
+    for (let i = 0; i < 4; i++) if (Math.hypot(H.pts[i][0] - x, H.pts[i][1] - y) <= r) return i;
+    if (H.sides) for (let i = 4; i < 8; i++) if (Math.hypot(H.pts[i][0] - x, H.pts[i][1] - y) <= r) return i;
     return -1;
   }
   function startSelect(x, y) {
@@ -584,8 +603,13 @@
     if (E.sel && E.sel.pageId === p.v.page.id) {
       const h = handleAt(x, y);
       const b = E.sel.box;
+      if (h === 8) {
+        p.mode = 'rotate'; p.orig = annOf(p.v.page.id); p.box0 = { ...b };
+        p.cx = (b.x1 + b.x2) / 2; p.cy = (b.y1 + b.y2) / 2; p.a0 = Math.atan2(y - p.cy, x - p.cx); p.ang = 0;
+        return;
+      }
       if (h >= 0) {
-        const anc = [[b.x2, b.y2], [b.x1, b.y2], [b.x1, b.y1], [b.x2, b.y1]][h];
+        const anc = [[b.x2, b.y2], [b.x1, b.y2], [b.x1, b.y1], [b.x2, b.y1], [b.x1, b.y2], [b.x1, b.y1], [b.x1, b.y1], [b.x2, b.y1]][h];
         p.mode = 'scale'; p.anchor = anc; p.h = h; p.orig = annOf(p.v.page.id); p.box0 = { ...b };
         return;
       }
@@ -610,6 +634,23 @@
       const dx = x - p.x0, dy = y - p.y0;
       f = (o) => A.ink.move(o, dx, dy);
       E.sel.box = shiftBox(E.sel.box0, dx, dy);
+    } else if (p.mode === 'rotate') {
+      let a = Math.atan2(y - p.cy, x - p.cx) - p.a0;
+      a = Math.atan2(Math.sin(a), Math.cos(a));
+      const step = Math.PI / 12; // 15°
+      if (e.shiftKey) a = Math.round(a / step) * step;
+      else { const q = Math.round(a / (Math.PI / 2)) * (Math.PI / 2); if (Math.abs(a - q) < 0.05) a = q; } // se pega a 0°, 90°, 180°
+      p.ang = a;
+      f = (o) => A.ink.rotate(o, p.cx, p.cy, a);
+    } else if (p.h >= 4) {
+      // lados: estirar en una sola dirección
+      const b0 = p.box0, [ax, ay] = p.anchor;
+      let sx = 1, sy = 1;
+      if (p.h === 4 || p.h === 6) { const hy = p.h === 4 ? b0.y1 : b0.y2; sy = (y - ay) / (hy - ay || 1); const h0 = (b0.y2 - b0.y1) || 1; if (Math.abs(sy) * h0 < 4) sy = Math.sign(sy || 1) * 4 / h0; }
+      else { const hx = p.h === 5 ? b0.x2 : b0.x1; sx = (x - ax) / (hx - ax || 1); const w0 = (b0.x2 - b0.x1) || 1; if (Math.abs(sx) * w0 < 4) sx = Math.sign(sx || 1) * 4 / w0; }
+      f = (o) => A.ink.scale(o, ax, ay, sx, sy);
+      const xs = [ax + (b0.x1 - ax) * sx, ax + (b0.x2 - ax) * sx], ys = [ay + (b0.y1 - ay) * sy, ay + (b0.y2 - ay) * sy];
+      E.sel.box = { x1: Math.min(...xs), x2: Math.max(...xs), y1: Math.min(...ys), y2: Math.max(...ys) };
     } else {
       const [ax, ay] = p.anchor, b0 = p.box0;
       const w0 = (b0.x2 - b0.x1) || 1, h0 = (b0.y2 - b0.y1) || 1;
@@ -647,7 +688,7 @@
     const after = annOf(p.v.page.id);
     E.doc.ann[p.v.page.id] = p.orig;
     setAnn(p.v.page.id, after, true, p.orig);
-    E.sel.box0 = null;
+    E.sel.box0 = null; p.mode = 'done';
     refreshSelBox();
   }
 
@@ -674,12 +715,31 @@
     const v = E.byId.get(E.sel.pageId);
     if (!v || !v.rendered) return;
     const c = liveCtx(v);
-    const b = E.sel.box, z = E.zoom;
+    const z = E.zoom, p = E.ptr && E.ptr.mode === 'rotate' ? E.ptr : null;
+    const b = p ? p.box0 : E.sel.box;
+    const H = selHandles(b);
+    c.save();
+    if (p) { c.translate(p.cx, p.cy); c.rotate(p.ang); c.translate(-p.cx, -p.cy); } // el recuadro gira junto con la selección
     c.lineWidth = 1.3 / z; c.strokeStyle = '#2563EB'; c.setLineDash([5 / z, 4 / z]); c.fillStyle = 'rgba(37,99,235,.04)';
     c.beginPath(); c.rect(b.x1, b.y1, b.x2 - b.x1, b.y2 - b.y1); c.fill(); c.stroke();
-    c.setLineDash([]); c.fillStyle = '#fff'; c.lineWidth = 2 / z;
-    const hs = 9 / z;
-    for (const [hx, hy] of [[b.x1, b.y1], [b.x2, b.y1], [b.x2, b.y2], [b.x1, b.y2]]) { c.beginPath(); c.rect(hx - hs / 2, hy - hs / 2, hs, hs); c.fill(); c.stroke(); }
+    c.setLineDash([]);
+    // varilla y tirador de giro
+    const [rx, ry] = H.pts[8], ey = H.below ? b.y2 : b.y1;
+    c.lineWidth = 1.6 / z; c.beginPath(); c.moveTo(rx, ey); c.lineTo(rx, ry); c.stroke();
+    const dot = (x, y, r) => { c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fillStyle = '#2563EB'; c.fill(); c.lineWidth = 1.6 / z; c.strokeStyle = '#fff'; c.stroke(); };
+    dot(rx, ry, 6.5 / z);
+    c.lineWidth = 1.5 / z; c.strokeStyle = '#fff'; c.beginPath(); c.arc(rx, ry, 3.2 / z, -Math.PI * 0.85, Math.PI * 0.45); c.stroke();
+    for (let i = 0; i < 4; i++) dot(H.pts[i][0], H.pts[i][1], 6.5 / z);
+    if (H.sides) for (let i = 4; i < 8; i++) dot(H.pts[i][0], H.pts[i][1], 5 / z);
+    c.restore();
+    if (p) {
+      const deg = Math.round((p.ang * 180) / Math.PI);
+      const t = (deg > 0 ? '+' : '') + deg + '°';
+      c.font = `600 ${13 / z}px system-ui, sans-serif`;
+      const tw = c.measureText(t).width, tx = p.cx - tw / 2 - 6 / z, ty = p.cy - 11 / z;
+      c.fillStyle = 'rgba(17,24,39,.82)'; c.beginPath(); c.rect(tx, ty, tw + 12 / z, 22 / z); c.fill();
+      c.fillStyle = '#fff'; c.textBaseline = 'middle'; c.fillText(t, tx + 6 / z, ty + 11 / z);
+    }
   }
   function positionSelMenu() {
     const m = $('#selmenu');
@@ -693,7 +753,7 @@
     const mw = m.offsetWidth, mh = m.offsetHeight;
     let left = pr.left - host.left + ((E.sel.box.x1 + E.sel.box.x2) / 2) * E.zoom - mw / 2;
     let top = pr.top - host.top + E.sel.box.y1 * E.zoom - mh - 12;
-    if (top < 6) top = pr.top - host.top + E.sel.box.y2 * E.zoom + 12;
+    if (top < 6) top = pr.top - host.top + E.sel.box.y2 * E.zoom + ROT_OFF + 22;
     left = Math.max(6, Math.min(host.width - mw - 6, left));
     top = Math.max(6, Math.min(host.height - mh - 6, top));
     m.style.left = left + 'px'; m.style.top = top + 'px';
@@ -719,6 +779,14 @@
     E.clip = selObjs();
     try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText('Smart Notes').catch(() => {}); } catch (e) { /* nada */ }
     A.toast(E.clip.length === 1 ? 'Copiado 1 elemento.' : 'Copiados ' + E.clip.length + ' elementos.');
+  }
+  function cutSel() {
+    if (!E.sel) return;
+    const n = E.sel.ids.size;
+    E.clip = selObjs();
+    try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText('Smart Notes').catch(() => {}); } catch (e) { /* nada */ }
+    deleteSel();
+    A.toast((n === 1 ? 'Cortado 1 elemento.' : 'Cortados ' + n + ' elementos.') + ' Ve a otra página y pega con ' + (A.K.paste || 'Ctrl+V') + '.', 2600);
   }
   function paste() {
     if (!E.clip || !E.clip.length) return;
@@ -838,7 +906,7 @@
   function recolorSel(color) {
     if (!E.sel) return;
     const pid = E.sel.pageId, ids = E.sel.ids;
-    setAnn(pid, annOf(pid).map((o) => (!ids.has(o.id) || o.type === 'image' ? o : o.type === 'stroke' ? { ...o, color } : { ...o, stroke: color })));
+    setAnn(pid, annOf(pid).map((o) => (!ids.has(o.id) || o.type === 'image' ? o : o.type === 'stroke' ? { ...o, color } : o.stroke === 'none' && A.ink.hasFill(o) ? { ...o, fill: color } : { ...o, stroke: color })));
     refreshSelBox();
   }
   function showColorPop(anchorEl) {
@@ -970,14 +1038,15 @@
     if (st.tool === 'select') {
       const has = !!E.sel;
       h = `<h3>Seleccionar</h3>${seg('select.mode', st.select.mode, [['rect', 'Rectángulo'], ['lasso', 'Lazo']])}
-        <div class="hint">Rodea lo que quieras. Luego arrástralo para moverlo o tira de las esquinas para cambiar su tamaño (con Mayús, sin mantener la proporción). Un toque sobre un trazo lo selecciona.</div>
+        <div class="hint">Rodea lo que quieras. Luego arrástralo para moverlo, tira de las esquinas para cambiar su tamaño (con Mayús, sin mantener la proporción) o de los lados para estirarlo. El círculo de abajo lo gira (con Mayús, de 15° en 15°). Un toque sobre un trazo lo selecciona.</div>
         <div class="label">Con la selección</div>
         <div class="shape-grid" style="grid-template-columns:1fr 1fr">
           <button class="btn full" data-act="dup" ${has ? '' : 'disabled'}>Duplicar</button>
           <button class="btn full" data-act="color" ${has ? '' : 'disabled'}>Cambiar color</button>
           <button class="btn full" data-act="copy" ${has ? '' : 'disabled'}>Copiar</button>
+          <button class="btn full" data-act="cut" ${has ? '' : 'disabled'}>Cortar</button>
           <button class="btn full" data-act="paste" ${E.clip ? '' : 'disabled'}>Pegar</button>
-          <button class="btn full danger" data-act="del" ${has ? '' : 'disabled'} style="grid-column:1/3">Eliminar</button>
+          <button class="btn full danger" data-act="del" ${has ? '' : 'disabled'}>Eliminar</button>
         </div>`;
     } else if (st.tool === 'pen') {
       h = `<h3>Lápiz</h3><div class="label">Color</div><div class="swatches">${sw(palOf('pen'), st.pen.color, 'pen.color')}${customSw('pen.color', st.pen.color, palOf('pen'))}</div>${palHint('pen')}
@@ -1001,14 +1070,15 @@
         <div class="hint">Mantén presionado el botón del lápiz mientras escribes con cualquier herramienta y borrarás. Si tu lápiz tiene goma atrás, también borra.</div>` : ''}`;
     } else if (st.tool === 'shapes') {
       const sh = st.shape;
-      const icon = { line: '<path d="M5 19L19 5"/>', arrow: '<path d="M5 19L19 5M10 5h9v9"/>', rect: '<rect x="4" y="6" width="16" height="12"/>', ellipse: '<ellipse cx="12" cy="12" rx="8" ry="6"/>', tri: '<path d="M12 4l9 16H3z"/>', axes: '<path d="M5 3v16h16M5 3L3 6M5 3l2 3M21 19l-3-2M21 19l-3 2"/>' };
-      const names = { line: 'Línea', arrow: 'Flecha', rect: 'Rectángulo', ellipse: 'Elipse', tri: 'Triángulo', axes: 'Ejes X e Y' };
+      const icon = { line: '<path d="M5 19L19 5"/>', arrow: '<path d="M5 19L19 5M10 5h9v9"/>', rect: '<rect x="4" y="6" width="16" height="12"/>', ellipse: '<ellipse cx="12" cy="12" rx="8" ry="6"/>', tri: '<path d="M12 4l9 16H3z"/>', axes: '<path d="M5 3v16h16M5 3L3 6M5 3l2 3M21 19l-3-2M21 19l-3 2"/>',
+        cube: '<path d="M3 8h12v12H3zM3 8l5-5h12v12l-5 5M15 8l5-5"/>', cyl: '<ellipse cx="12" cy="5.5" rx="7" ry="2.5"/><path d="M5 5.5v13M19 5.5v13M5 18.5a7 2.5 0 0 0 14 0"/>', cone: '<path d="M12 3L5 18.5M12 3l7 15.5M5 18.5a7 2.5 0 0 0 14 0"/>' };
+      const names = { line: 'Línea', arrow: 'Flecha', rect: 'Rectángulo', ellipse: 'Elipse', tri: 'Triángulo', axes: 'Ejes X e Y', cube: 'Cubo (estíralo para un paralelepípedo)', cyl: 'Cilindro', cone: 'Cono' };
       h = `<h3>Formas</h3><div class="shape-grid">${Object.keys(icon).map((k) => `<button class="opt${sh.kind === k ? ' on' : ''}" data-set="shape.kind" data-val="${k}" title="${names[k]}${A.K['shape.' + k] ? ' (' + A.K['shape.' + k] + ')' : ''}" aria-label="${names[k]}"><svg viewBox="0 0 24 24">${icon[k]}</svg></button>`).join('')}</div>
-        <div class="label">Color del borde</div><div class="swatches">${sw(palOf('pen'), sh.stroke, 'shape.stroke')}${customSw('shape.stroke', sh.stroke, palOf('pen'))}</div>
+        <div class="label">Color del borde</div><div class="swatches">${sw(palOf('pen'), sh.stroke, 'shape.stroke')}${customSw('shape.stroke', sh.stroke === 'none' ? (sh.lastStroke || '#1F2937') : sh.stroke, sh.stroke === 'none' ? [[sh.lastStroke || '#1F2937']] : palOf('pen'))}<button class="sw none${sh.stroke === 'none' ? ' on' : ''}" data-set="shape.stroke" data-val="none" title="Sin borde" aria-label="Sin borde"></button></div>
         <div class="label">Relleno</div><div class="swatches">${sw(FILLS, sh.fill, 'shape.fill')}</div>
         <div class="label">Grosor</div>${widths('shape.w', sh.w, { s: 2, m: 3, l: 5 })}
         <div class="label">Trazo</div>${seg('shape.dashed', sh.dashed ? '1' : '0', [['0', 'Continuo'], ['1', 'Discontinuo']])}
-        <div class="hint">Con Mayús: líneas a 15° y figuras proporcionadas.</div>`;
+        <div class="hint">Con Mayús: líneas a 15° y figuras proporcionadas. «Sin borde» se aplica a las figuras con relleno.</div>`;
     }
     p.innerHTML = hide + h;
     updateCursor();
@@ -1044,6 +1114,13 @@
         }
       }
       if (b.dataset.set === 'shape.dashed') val = val === '1';
+      if (b.dataset.set === 'shape.stroke' || b.dataset.set === 'shape.fill') {
+        const sh = S().shape;
+        if (sh.stroke !== 'none') sh.lastStroke = sh.stroke;
+        if (sh.fill !== 'none') sh.lastFill = sh.fill;
+        if (b.dataset.set === 'shape.stroke' && val === 'none' && sh.fill === 'none') { sh.fill = sh.lastFill || '#DBEAFE'; A.toast('Sin borde: se aplicó un relleno para que la figura se vea.', 2600); }
+        if (b.dataset.set === 'shape.fill' && val === 'none' && sh.stroke === 'none') sh.stroke = sh.lastStroke || '#1F2937';
+      }
       setPath(b.dataset.set, val);
       if (b.dataset.set === 'finger') updateTouchMode();
       if (b.dataset.set === 'select.mode') clearSel();
@@ -1055,6 +1132,7 @@
     else if (act === 'dup') dupSel();
     else if (act === 'color') showColorPop(b);
     else if (act === 'copy') copySel();
+    else if (act === 'cut') cutSel();
     else if (act === 'paste') paste();
     else if (act === 'del') deleteSel();
     else if (act === 'clearpage') clearPage();
@@ -1418,6 +1496,7 @@
       case 'redo': redo(); break;
       case 'dup': dupSel(); break;
       case 'copy': copySel(); break;
+      case 'cut': cutSel(); break;
       case 'paste': paste(); break;
       case 'delete': deleteSel(); break;
       case 'zoomin': setZoom(E.zoom * 1.2); break;
@@ -1450,7 +1529,7 @@
     if (!id && combo === 'Backspace') id = 'delete';
     if (!id && combo === 'Ctrl+Shift+Z') id = 'redo';
     if (!id) return;
-    if (['dup', 'copy', 'delete'].includes(id) && !E.sel) return;
+    if (['dup', 'copy', 'cut', 'delete'].includes(id) && !E.sel) return;
     if (id === 'paste' && /^(Ctrl|Meta)\+V$/i.test(combo)) return; // lo atiende el evento «paste» (imágenes o elementos)
     e.preventDefault();
     runAction(id);
@@ -1604,7 +1683,7 @@
     $('#selmenu').addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b) return;
       const a = b.dataset.act;
-      if (a === 'dup') dupSel(); else if (a === 'del') deleteSel(); else if (a === 'copy') copySel(); else if (a === 'color') showColorPop(b);
+      if (a === 'dup') dupSel(); else if (a === 'del') deleteSel(); else if (a === 'copy') copySel(); else if (a === 'cut') cutSel(); else if (a === 'color') showColorPop(b);
     });
     $('#colorpop').addEventListener('click', (e) => { const b = e.target.closest('[data-c]'); if (b) { recolorSel(b.dataset.c); hideColorPop(); } });
     $('#thumbs').addEventListener('click', (e) => {

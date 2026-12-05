@@ -86,7 +86,9 @@
     for (const o of objs) {
       if (o.type !== 'image' || !pics || !pics[o.src]) continue;
       const r = A.ink.imgRect(o);
-      page.drawImage(pics[o.src], { x: r.x1, y: vh - r.y2, width: r.x2 - r.x1, height: r.y2 - r.y1 });
+      if (!o.rot) { page.drawImage(pics[o.src], { x: r.x1, y: vh - r.y2, width: r.x2 - r.x1, height: r.y2 - r.y1 }); continue; }
+      const bl = A.ink.imgCorners(o)[3]; // esquina inferior izquierda de la imagen, ya girada
+      page.drawImage(pics[o.src], { x: bl[0], y: vh - bl[1], width: r.x2 - r.x1, height: r.y2 - r.y1, rotate: L.degrees((-o.rot * 180) / Math.PI) });
     }
     for (const o of objs) {
       if (o.type === 'image') continue;
@@ -106,15 +108,15 @@
           page.drawSvgPath(A.ink.smoothSvg(o.pts, false), opt({ borderColor: color, borderWidth: o.width, borderLineCap: L.LineCapStyle.Round, blendMode: blend }));
         }
       } else {
-        const pls = A.ink.shapePolylines(o);
-        const color = rgb(o.stroke);
-        if (o.fill && o.fill !== 'none' && ['rect', 'ellipse', 'tri'].includes(o.shape)) {
-          page.drawSvgPath(A.ink.polySvg(pls[0], true), opt({ color: rgb(o.fill) }));
+        const g = A.ink.shapeGeom(o);
+        if (A.ink.hasFill(o)) for (const f of g.fills) page.drawSvgPath(A.ink.polySvg(f.poly, true), opt({ color: rgb(A.ink.shade(o.fill, f.k)) }));
+        if (A.ink.hasStroke(o)) {
+          const color = rgb(o.stroke);
+          for (const l of A.ink.shapeStrokes(o, g)) {
+            const dash = l.dash ? { borderDashArray: l.dash } : {};
+            page.drawSvgPath(A.ink.polySvg(l.pl, false), opt(Object.assign({ borderColor: color, borderWidth: l.thin ? Math.max(1, o.width * 0.7) : o.width, borderLineCap: L.LineCapStyle.Round }, dash)));
+          }
         }
-        pls.forEach((pl, k) => {
-          const dash = o.dashed && k === 0 ? { borderDashArray: [o.width * 3 + 2, o.width * 2 + 3] } : {};
-          page.drawSvgPath(A.ink.polySvg(pl, false), opt(Object.assign({ borderColor: color, borderWidth: o.width, borderLineCap: L.LineCapStyle.Round }, dash)));
-        });
       }
     }
     page.pushOperators(L.popGraphicsState());

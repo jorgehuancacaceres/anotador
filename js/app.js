@@ -45,7 +45,7 @@
     ['eraser.mode', 'Borrador: trazo completo / por zona', 'Shift+E'], ['select.mode', 'Selección: rectángulo / lazo', 'Shift+V'],
     ['panel', 'Mostrar u ocultar el panel', 'Tab'], ['thumbs', 'Mostrar u ocultar las hojas (derecha)', 'M'], ['fullscreen', 'Pantalla completa', 'F'], ['insert', 'Insertar página', 'N'],
     ['undo', 'Deshacer', 'Ctrl+Z'], ['redo', 'Rehacer', 'Ctrl+Y'],
-    ['dup', 'Duplicar selección', 'Ctrl+D'], ['copy', 'Copiar selección', 'Ctrl+C'], ['paste', 'Pegar', 'Ctrl+V'],
+    ['dup', 'Duplicar selección', 'Ctrl+D'], ['copy', 'Copiar selección', 'Ctrl+C'], ['cut', 'Cortar selección', 'Ctrl+X'], ['paste', 'Pegar', 'Ctrl+V'],
     ['delete', 'Eliminar selección', 'Delete'], ['zoomin', 'Acercar', 'Ctrl+='], ['zoomout', 'Alejar', 'Ctrl+-'],
     ['export', 'Exportar PDF', 'Ctrl+Shift+S'],
     ['shape.line', 'Forma: línea', ''], ['shape.arrow', 'Forma: flecha', ''], ['shape.rect', 'Forma: rectángulo', ''],
