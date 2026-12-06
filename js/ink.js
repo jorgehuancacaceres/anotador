@@ -132,6 +132,106 @@
     return pls;
   };
 
+  /* ================= texto ================= */
+  const FONT = '"SN Sans", "Liberation Sans", Arial, Helvetica, sans-serif';
+  const LH = 1.25;
+  I.TEXT_FONT = FONT; I.TEXT_LH = LH;
+  let mctx = null;
+  function measure(t, size) {
+    if (!mctx) mctx = document.createElement('canvas').getContext('2d');
+    mctx.font = size + 'px ' + FONT;
+    return mctx.measureText(t).width;
+  }
+  I.measureText = measure;
+  const URL_RE = /(https?:\/\/[^\s<>"]+|www\.[^\s<>"]+\.[^\s<>"]+)/gi;
+  function cleanUrl(u) { return u.replace(/[.,;:!?)\]}'"»]+$/, ''); }
+  I.urlHref = (u) => (/^https?:\/\//i.test(u) ? u : 'https://' + u);
+  function splitLinks(line) {
+    const segs = []; let last = 0, m;
+    URL_RE.lastIndex = 0;
+    while ((m = URL_RE.exec(line))) {
+      const u = cleanUrl(m[0]);
+      if (m.index > last) segs.push({ t: line.slice(last, m.index) });
+      segs.push({ t: u, url: I.urlHref(u) });
+      last = m.index + u.length; URL_RE.lastIndex = last;
+    }
+    if (last < line.length) segs.push({ t: line.slice(last) });
+    return segs.length ? segs : [{ t: '' }];
+  }
+  function wrapPara(p, size, wrap) {
+    if (!wrap || measure(p, size) <= wrap) return [p];
+    const out = []; let cur = '';
+    const tokens = p.split(/(\s+)/);
+    for (const tk of tokens) {
+      const test = cur + tk;
+      if (measure(test, size) <= wrap || !cur.trim()) {
+        if (measure(test, size) > wrap && !cur.trim() && !/^\s+$/.test(tk)) {
+          // palabra (o enlace) más larga que el ancho: se corta por letras
+          let piece = cur;
+          for (const ch of tk) { if (measure(piece + ch, size) > wrap && piece) { out.push(piece); piece = ch; } else piece += ch; }
+          cur = piece;
+        } else cur = test;
+      } else { out.push(cur.replace(/\s+$/, '')); cur = /^\s+$/.test(tk) ? '' : tk; }
+    }
+    out.push(cur.replace(/\s+$/, ''));
+    return out;
+  }
+  const layoutCache = new Map();
+  I.clearTextCache = () => layoutCache.clear();
+  I.textLayout = function (o) {
+    const key = o.size + '|' + (o.wrap || 0) + '|' + o.text;
+    let L = layoutCache.get(key);
+    if (L) return L;
+    const lines = [];
+    for (const para of String(o.text).split('\n')) for (const ln of wrapPara(para, o.size, o.wrap)) lines.push(ln);
+    let w = 0;
+    const out = lines.map((ln, i) => {
+      let x = 0;
+      const segs = splitLinks(ln).map((s) => { const sw = measure(s.t, o.size); const r = { ...s, x, w: sw }; x += sw; return r; });
+      w = Math.max(w, x);
+      return { text: ln, base: o.size * 0.95 + i * o.size * LH, top: i * o.size * LH, segs };
+    });
+    L = { lines: out, w: Math.max(w, o.size * 0.5), h: Math.max(1, lines.length) * o.size * LH };
+    if (layoutCache.size > 400) layoutCache.clear();
+    layoutCache.set(key, L);
+    return L;
+  };
+  /* Ajusta el recuadro del texto a su contenido (esquina superior izquierda fija) */
+  I.fitText = function (o) {
+    const L = I.textLayout(o), x1 = Math.min(o.x1, o.x2), y1 = Math.min(o.y1, o.y2);
+    return { ...o, x1, y1, x2: x1 + L.w, y2: y1 + L.h };
+  };
+  I.hasLink = (o) => o.type === 'text' && I.textLayout(o).lines.some((l) => l.segs.some((s) => s.url));
+  I.links = (o) => (o.type === 'text' ? I.textLayout(o).lines.flatMap((l) => l.segs.filter((s) => s.url).map((s) => s.url)) : []);
+  /* Enlace bajo el punto (x, y), o null */
+  I.linkAt = function (o, x, y) {
+    if (o.type !== 'text') return null;
+    const r = imgRect(o);
+    if (o.rot) { const cx = (r.x1 + r.x2) / 2, cy = (r.y1 + r.y2) / 2, c = Math.cos(-o.rot), s = Math.sin(-o.rot); [x, y] = [cx + (x - cx) * c - (y - cy) * s, cy + (x - cx) * s + (y - cy) * c]; }
+    const L = I.textLayout(o), pad = o.size * 0.15;
+    for (const ln of L.lines) {
+      if (y < r.y1 + ln.top - pad || y > r.y1 + ln.top + o.size * LH + pad) continue;
+      for (const s of ln.segs) if (s.url && x >= r.x1 + s.x - pad && x <= r.x1 + s.x + s.w + pad) return s.url;
+    }
+    return null;
+  };
+  I.LINK_COLOR = '#2563EB';
+  I.drawText = function (ctx, o) {
+    const L = I.textLayout(o), r = imgRect(o);
+    ctx.save();
+    if (o.rot) { const cx = (r.x1 + r.x2) / 2, cy = (r.y1 + r.y2) / 2; ctx.translate(cx, cy); ctx.rotate(o.rot); ctx.translate(-cx, -cy); }
+    ctx.font = o.size + 'px ' + FONT; ctx.textBaseline = 'alphabetic';
+    for (const ln of L.lines) for (const s of ln.segs) {
+      if (!s.t) continue;
+      ctx.fillStyle = s.url ? I.LINK_COLOR : o.color;
+      ctx.fillText(s.t, r.x1 + s.x, r.y1 + ln.base);
+      if (s.url) ctx.fillRect(r.x1 + s.x, r.y1 + ln.base + o.size * 0.1, s.w, Math.max(0.6, o.size * 0.06));
+    }
+    ctx.restore();
+  };
+  const isBox = (o) => o.type === 'image' || o.type === 'text';
+  I.isBox = isBox;
+
   function imgRect(o) { return { x1: Math.min(o.x1, o.x2), y1: Math.min(o.y1, o.y2), x2: Math.max(o.x1, o.x2), y2: Math.max(o.y1, o.y2) }; }
   I.imgRect = imgRect;
   function imgCorners(o) {
@@ -141,7 +241,7 @@
   I.imgCorners = imgCorners;
   I.points = function (o) {
     if (o.type === 'stroke') return o.pts;
-    if (o.type === 'image') {
+    if (isBox(o)) {
       const r = imgRect(o), pts = [], f = rotFn(o);
       for (let i = 0; i <= 6; i++) for (let j = 0; j <= 6; j++) pts.push([r.x1 + ((r.x2 - r.x1) * i) / 6, r.y1 + ((r.y2 - r.y1) * j) / 6]);
       return f ? pts.map(f) : pts;
@@ -152,7 +252,7 @@
   };
 
   I.bbox = function (o) {
-    if (o.type === 'image') {
+    if (isBox(o)) {
       if (!o.rot) return imgRect(o);
       const c = imgCorners(o), xs = c.map((p) => p[0]), ys = c.map((p) => p[1]);
       return { x1: Math.min(...xs), y1: Math.min(...ys), x2: Math.max(...xs), y2: Math.max(...ys) };
@@ -178,7 +278,7 @@
   I.hit = function (o, x, y, r) {
     const b = I.bbox(o);
     if (x < b.x1 - r || x > b.x2 + r || y < b.y1 - r || y > b.y2 + r) return false;
-    if (o.type === 'image') {
+    if (isBox(o)) {
       if (!o.rot) return true;
       const r = imgRect(o), cx = (r.x1 + r.x2) / 2, cy = (r.y1 + r.y2) / 2, c = Math.cos(-o.rot), s = Math.sin(-o.rot);
       const lx = cx + (x - cx) * c - (y - cy) * s, ly = cy + (x - cx) * s + (y - cy) * c;
@@ -205,9 +305,11 @@
         const x1 = Math.min(r.x1, r.x2), x2 = Math.max(r.x1, r.x2), y1 = Math.min(r.y1, r.y2), y2 = Math.max(r.y1, r.y2);
         const b = I.bbox(o);
         if (b.x2 < x1 || b.x1 > x2 || b.y2 < y1 || b.y1 > y2) continue;
-        for (const p of pts) if (p[0] >= x1 && p[0] <= x2 && p[1] >= y1 && p[1] <= y2) { hitIt = true; break; }
+        const inR = (p) => p[0] >= x1 && p[0] <= x2 && p[1] >= y1 && p[1] <= y2;
+        hitIt = sel.full ? pts.every(inR) : pts.some(inR);
       } else if (sel.lasso && sel.lasso.length > 2) {
-        for (const p of pts) if (pointInPoly(p[0], p[1], sel.lasso)) { hitIt = true; break; }
+        const inL = (p) => pointInPoly(p[0], p[1], sel.lasso);
+        hitIt = sel.full ? pts.every(inL) : pts.some(inL);
       }
       if (hitIt) ids.add(o.id);
     }
@@ -218,6 +320,13 @@
   I.transform = function (o, f) {
     if (o.type === 'stroke') return { ...o, pts: o.pts.map((p) => { const q = f(p[0], p[1]); return [q[0], q[1], p[2]]; }) };
     const a = f(o.x1, o.y1), b = f(o.x2, o.y2);
+    if (o.type === 'text') {
+      const w0 = Math.abs(o.x2 - o.x1) || 1, h0 = Math.abs(o.y2 - o.y1) || 1;
+      const k = Math.sqrt((Math.abs(b[0] - a[0]) * Math.abs(b[1] - a[1])) / (w0 * h0)) || 1;
+      if (Math.abs(k - 1) < 1e-6) return { ...o, x1: a[0], y1: a[1], x2: b[0], y2: b[1] };
+      const size = Math.max(4, Math.min(300, o.size * k));
+      return I.fitText({ ...o, size, wrap: o.wrap ? o.wrap * (size / o.size) : 0, x1: Math.min(a[0], b[0]), y1: Math.min(a[1], b[1]), x2: Math.max(a[0], b[0]), y2: Math.max(a[1], b[1]) });
+    }
     return { ...o, x1: a[0], y1: a[1], x2: b[0], y2: b[1] };
   };
   I.move = (o, dx, dy) => I.transform(o, (x, y) => [x + dx, y + dy]);
@@ -247,7 +356,7 @@
     let changed = false;
     const out = [];
     for (const o of objs) {
-      if (o.type === 'image' || (hlOnly && !(o.type === 'stroke' && o.tool === 'hl'))) { out.push(o); continue; }
+      if (isBox(o) || (hlOnly && !(o.type === 'stroke' && o.tool === 'hl'))) { out.push(o); continue; }
       if (!I.hit(o, x, y, r)) { out.push(o); continue; }
       changed = true;
       if (o.type === 'shape' && !I.hasStroke(o)) continue; // sin borde: se quita completa
@@ -421,7 +530,7 @@
     for (const o of objs) if (o.type === 'image' && !(hideIds && hideIds.has(o.id))) I.drawImage(ctx, o);
   };
 
-  I.draw = function (ctx, o) { if (o.type === 'stroke') I.drawStroke(ctx, o); else if (o.type === 'image') I.drawImage(ctx, o); else I.drawShape(ctx, o); };
+  I.draw = function (ctx, o) { if (o.type === 'stroke') I.drawStroke(ctx, o); else if (o.type === 'image') I.drawImage(ctx, o); else if (o.type === 'text') I.drawText(ctx, o); else I.drawShape(ctx, o); };
 
   /* Pinta una página: resaltador en hlCtx (se mezcla con «multiplicar»), el resto en inkCtx.
      Las imágenes solo se pintan aquí si se da imgCtx; si no, usar renderImages antes. */

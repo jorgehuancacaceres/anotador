@@ -1,0 +1,2 @@
+sn-sans.woff2 es un subconjunto de Liberation Sans (Red Hat), distribuida con la licencia SIL Open Font License 1.1.
+https://github.com/liberationfonts/liberation-fonts

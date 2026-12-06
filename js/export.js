@@ -60,6 +60,15 @@
           pics[o.src] = imgCache[o.src];
         } catch (e) { console.warn('imagen', e); }
       }
+      pics.__font = fontR;
+      // textos con letras que Helvetica no tiene (griego, símbolos): se pasan como imagen nítida
+      for (const o of objs) {
+        if (o.type !== 'text') continue;
+        let ok = true;
+        try { for (const ln of A.ink.textLayout(o).lines) for (const s of ln.segs) if (s.t) fontR.encodeText(s.t); } catch (e) { ok = false; }
+        if (ok) continue;
+        try { pics['txt:' + o.id] = await out.embedPng(await dataUrlBytes(rasterText(o))); } catch (e) { console.warn('texto', e); }
+      }
       drawAnnotations(page, pg, objs, pics);
     }
     return out.save();
@@ -68,6 +77,14 @@
   /* Las anotaciones se guardan en el espacio de la página tal como se ve (y hacia abajo).
      drawSvgPath(x:0, y:alto) las lleva a un espacio «vista con y hacia arriba»;
      la matriz previa convierte ese espacio al del PDF (caja recortada y rotación). */
+  function rasterText(o) {
+    const r = A.ink.imgRect(o), w = r.x2 - r.x1, h = r.y2 - r.y1;
+    const k = Math.max(1, Math.min(6, 2400 / Math.max(w, h)));
+    const c = document.createElement('canvas'); c.width = Math.ceil(w * k); c.height = Math.ceil(h * k);
+    const ctx = c.getContext('2d'); ctx.scale(k, k); ctx.translate(-r.x1, -r.y1);
+    A.ink.drawText(ctx, { ...o, rot: 0 });
+    return c.toDataURL('image/png');
+  }
   function drawAnnotations(page, pg, objs, pics) {
     const L = PDFLib;
     if (!objs.length) return;
@@ -90,8 +107,40 @@
       const bl = A.ink.imgCorners(o)[3]; // esquina inferior izquierda de la imagen, ya girada
       page.drawImage(pics[o.src], { x: bl[0], y: vh - bl[1], width: r.x2 - r.x1, height: r.y2 - r.y1, rotate: L.degrees((-o.rot * 180) / Math.PI) });
     }
+    const toPdf = (x, y) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]]; // vista (y hacia arriba) → PDF
+    function drawTextObj(o) {
+      const r = A.ink.imgRect(o), lay = A.ink.textLayout(o), font = pics.__font;
+      const cx = (r.x1 + r.x2) / 2, cy = (r.y1 + r.y2) / 2, a = o.rot || 0, c = Math.cos(a), s = Math.sin(a);
+      const R = (x, y) => (a ? [cx + (x - cx) * c - (y - cy) * s, cy + (x - cx) * s + (y - cy) * c] : [x, y]);
+      const deg = L.degrees((-a * 180) / Math.PI);
+      const ras = pics['txt:' + o.id];
+      if (ras) { const bl = R(r.x1, r.y2); page.drawImage(ras, { x: bl[0], y: vh - bl[1], width: r.x2 - r.x1, height: r.y2 - r.y1, rotate: deg }); }
+      for (const ln of lay.lines) for (const sg of ln.segs) {
+        if (!sg.t) continue;
+        if (!ras) {
+          const col = rgb(sg.url ? A.ink.LINK_COLOR : o.color), p = R(r.x1 + sg.x, r.y1 + ln.base);
+          page.drawText(sg.t, { x: p[0], y: vh - p[1], size: o.size, font, color: col, rotate: deg });
+          if (sg.url) {
+            const uy = r.y1 + ln.base + o.size * 0.13, p1 = R(r.x1 + sg.x, uy), p2 = R(r.x1 + sg.x + sg.w, uy);
+            page.drawLine({ start: { x: p1[0], y: vh - p1[1] }, end: { x: p2[0], y: vh - p2[1] }, thickness: Math.max(0.5, o.size * 0.06), color: col });
+          }
+        }
+        if (sg.url) {
+          // zona que abre el enlace en el visor de PDF
+          const y0 = r.y1 + ln.top, y1 = y0 + o.size * A.ink.TEXT_LH;
+          const cs = [R(r.x1 + sg.x, y0), R(r.x1 + sg.x + sg.w, y0), R(r.x1 + sg.x + sg.w, y1), R(r.x1 + sg.x, y1)].map((p) => toPdf(p[0], vh - p[1]));
+          const xs = cs.map((p) => p[0]), ys = cs.map((p) => p[1]);
+          try {
+            const ctx = page.doc.context;
+            const annot = ctx.obj({ Type: 'Annot', Subtype: 'Link', Rect: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], Border: [0, 0, 0], A: { Type: 'Action', S: 'URI', URI: L.PDFString.of(sg.url) } });
+            page.node.addAnnot(ctx.register(annot));
+          } catch (e) { console.warn('enlace', e); }
+        }
+      }
+    }
     for (const o of objs) {
       if (o.type === 'image') continue;
+      if (o.type === 'text') { drawTextObj(o); continue; }
       if (o.type === 'stroke') {
         if (!o.pts.length) continue;
         const color = rgb(o.color);

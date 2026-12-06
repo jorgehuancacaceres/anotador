@@ -110,6 +110,7 @@
   /* Cambios que llegan del otro equipo mientras el documento está abierto */
   A.applyRemoteDoc = function (prev, next) {
     if (!E.doc || E.doc.id !== next.id) return;
+    if (E.txt) { setTimeout(() => A.applyRemoteDoc(prev, next), 800); return; } // esperar a que termine de escribir
     if (E.ptr) { setTimeout(() => A.applyRemoteDoc(prev, next), 150); return; }
     const J = (x) => JSON.stringify(x || null);
     const mineMoved = J(E.doc.ann) !== J(prev.ann) || J(E.doc.pages) !== J(prev.pages);
@@ -231,6 +232,7 @@
     const hl = v.hl.getContext('2d'), ink = v.ink.getContext('2d'), im = v.img.getContext('2d');
     for (const [c, el] of [[hl, v.hl], [ink, v.ink], [im, v.img]]) { c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, el.width, el.height); c.setTransform(s, 0, 0, s, 0, 0); }
     const objs = annOf(v.page.id);
+    if (E.txt && E.txt.v === v) hideIds = new Set([...(hideIds || []), E.txt.o.id]);
     A.ink.renderPage(hl, ink, objs, hideIds, im);
     if (extra) A.ink.renderPage(hl, ink, extra, null, im);
   }
@@ -244,6 +246,7 @@
 
   /* ================= zoom ================= */
   function setZoom(z, ax, ay) {
+    if (E.txt) closeTextEditor(true);
     z = Math.max(0.25, Math.min(5, z));
     const vp = $('#viewport');
     const r = vp.getBoundingClientRect();
@@ -326,6 +329,7 @@
   }
 
   function onDown(e) {
+    if (e.target.closest && e.target.closest('.txt-edit')) return; // se está escribiendo
     if (e.pointerType === 'pen' && !E.penSeen) { E.penSeen = true; try { localStorage.setItem('anotador.penSeen', '1'); } catch (er) { /* nada */ } updateTouchMode(); }
     if (e.pointerType === 'touch' && !fingerDraws()) return;
     if (e.pointerType === 'pen' && !(e.buttons & 33) && !(e.pressure > 0)) return; // botón presionado sin tocar la pantalla
@@ -348,6 +352,8 @@
       if (e.button === 5 || (e.buttons & 32)) tool = 'eraser';
       else if ((e.button === 2 || (e.buttons & 2)) && S().penButton !== 'off') { tool = 'eraser'; eraseMode = S().penButton; }
     }
+    if (tool === 'text') { try { $('#pages').releasePointerCapture(e.pointerId); } catch (er) { /* nada */ } textTap(v, x, y); return; }
+    if (E.txt) closeTextEditor(true);
     E.ptr = { id: e.pointerId, v, tool, x0: x, y0: y, type: e.pointerType, eraseMode };
     if (tool === 'pen' || tool === 'hl') startStroke(e, x, y);
     else if (tool === 'eraser') startErase(x, y);
@@ -495,6 +501,10 @@
         else if (h >= 0) cur = h % 2 === 0 ? 'nwse-resize' : 'nesw-resize';
         else if (x >= b.x1 && x <= b.x2 && y >= b.y1 && y <= b.y2) cur = 'move';
       }
+      if (!cur || cur === 'move') {
+        const [x, y] = local(pageEl._v, e);
+        if (annOf(pageEl._v.page.id).some((o) => o.type === 'text' && A.ink.linkAt(o, x, y))) cur = 'pointer';
+      }
       pageEl.style.cursor = cur; hoverEl = cur ? pageEl : null;
     }
     // borrador por zona con lápiz digital: el círculo acompaña la punta
@@ -542,6 +552,10 @@
       const ic = { line: 'M19 30 L30 19', arrow: 'M19 30 L30 19 M24 19 H30 V25', rect: 'M18 21 H30 V30 H18 Z', ellipse: 'M24 21 A6 4.5 0 1 1 23.9 21 Z', tri: 'M24 19 L30 30 H18 Z', axes: 'M19 18 V30 H31', cube: 'M18 22 H26 V30 H18 Z M18 22 L21 19 H29 V27 L26 30 M26 22 L29 19', cyl: 'M18 21 A6 2 0 1 0 30 21 A6 2 0 1 0 18 21 M18 21 V29 M30 21 V29 M18 29 A6 2 0 0 0 30 29', cone: 'M24 18 L18 29 M24 18 L30 29 M18 29 A6 2 0 0 0 30 29' }[k] || 'M18 21 H30 V30 H18 Z';
       const cross = 'M10 1 V8 M10 12 V19 M1 10 H8 M12 10 H19';
       return svgCursor(`<path d="${cross}" stroke="#fff" stroke-width="3.4"/><path d="${cross}" stroke="#111827" stroke-width="1.4"/><path d="${ic}" fill="none" stroke="#fff" stroke-width="3.6" stroke-linejoin="round"/><path d="${ic}" fill="none" stroke="${col}" stroke-width="1.8" stroke-linejoin="round"/>`, 32, 32, 10, 10, 'crosshair');
+    }
+    if (t === 'text') {
+      const ib = 'M7 3 Q11 3 12 6 Q13 3 17 3 M12 6 V26 M7 29 Q11 29 12 26 Q13 29 17 29 M9 16 H15';
+      return svgCursor(`<path d="${ib}" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round"/><path d="${ib}" fill="none" stroke="#111827" stroke-width="1.6" stroke-linecap="round"/>`, 24, 32, 12, 16, 'text');
     }
     return 'default';
   }
@@ -621,6 +635,7 @@
   }
   function moveSelect(x, y, e) {
     const p = E.ptr;
+    p.didMove = true;
     if (p.mode === 'rect' || p.mode === 'lasso') {
       const c = liveCtx(p.v);
       c.lineWidth = 1.2 / E.zoom; c.strokeStyle = '#2563EB'; c.fillStyle = 'rgba(37,99,235,.06)'; c.setLineDash([5 / E.zoom, 4 / E.zoom]);
@@ -680,9 +695,21 @@
         const rev = objs.slice().reverse(), rr = 6 / E.zoom;
         const hit = rev.find((o) => o.type !== 'image' && A.ink.hit(o, p.x0, p.y0, rr)) || rev.find((o) => o.type === 'image' && A.ink.hit(o, p.x0, p.y0, rr));
         ids = new Set(hit ? [hit.id] : []);
-      } else ids = A.ink.selectIn(objs, sel);
+        const url = hit && A.ink.linkAt(hit, p.x0, p.y0);
+        if (url) openLink(url);
+        E.lastTap = hit && hit.type === 'text' ? { id: hit.id, t: Date.now() } : null;
+      } else { sel.full = S().select.partial === false; ids = A.ink.selectIn(objs, sel); }
       if (ids.size) setSel(p.v.page.id, ids); else clearSel();
       return;
+    }
+    let editAfter = null;
+    if (p.mode === 'move' && !p.didMove) {
+      // toque sobre lo ya seleccionado: si es un enlace, se abre; doble toque sobre un texto, se edita
+      const o = selObjs().find((q) => A.ink.linkAt(q, p.x0, p.y0));
+      if (o) openLink(A.ink.linkAt(o, p.x0, p.y0));
+      const tx = selObjs().find((q) => q.type === 'text' && A.ink.hit(q, p.x0, p.y0, 4 / E.zoom));
+      if (tx && E.lastTap && E.lastTap.id === tx.id && Date.now() - E.lastTap.t < 500) editAfter = tx.id;
+      E.lastTap = tx ? { id: tx.id, t: Date.now() } : null;
     }
     // mover o escalar: registrar en el historial
     const after = annOf(p.v.page.id);
@@ -690,6 +717,7 @@
     setAnn(p.v.page.id, after, true, p.orig);
     E.sel.box0 = null; p.mode = 'done';
     refreshSelBox();
+    if (editAfter) { E.lastTap = null; setTimeout(editSelText, 0); }
   }
 
   function setSel(pageId, ids) {
@@ -750,6 +778,9 @@
     m.classList.remove('hidden');
     const cb = m.querySelector('[data-act="color"]');
     if (cb) cb.classList.toggle('hidden', selObjs().every((o) => o.type === 'image'));
+    const so = selObjs();
+    m.querySelector('[data-act="edit"]').classList.toggle('hidden', !(so.length === 1 && so[0].type === 'text'));
+    m.querySelector('[data-act="link"]').classList.toggle('hidden', !so.some((o) => A.ink.hasLink(o)));
     const mw = m.offsetWidth, mh = m.offsetHeight;
     let left = pr.left - host.left + ((E.sel.box.x1 + E.sel.box.x2) / 2) * E.zoom - mw / 2;
     let top = pr.top - host.top + E.sel.box.y1 * E.zoom - mh - 12;
@@ -871,9 +902,11 @@
     if (tag === 'input' || tag === 'textarea' || e.target.isContentEditable) return;
     const img = clipImage(e.clipboardData);
     e.preventDefault();
-    if (img) insertImageBlob(img);
+    if (img) { insertImageBlob(img); return; }
+    const t = e.clipboardData ? e.clipboardData.getData('text/plain') : '';
+    if (t && t.trim() && !(t === 'Smart Notes' && E.clip)) insertText(t);
     else if (E.clip && E.clip.length) paste();
-    else A.toast('El portapapeles no tiene una imagen.');
+    else A.toast('El portapapeles está vacío.');
   }
   async function pasteFromClipboard() {
     hideImgMenu();
@@ -884,8 +917,13 @@
         const t = it.types.find((x) => /^image\//.test(x));
         if (t) { await insertImageBlob(await it.getType(t)); return; }
       }
+      for (const it of items) {
+        if (!it.types.includes('text/plain')) continue;
+        const t = await (await it.getType('text/plain')).text();
+        if (t && t.trim() && !(t === 'Smart Notes' && E.clip)) { insertText(t); return; }
+      }
       if (E.clip && E.clip.length) { paste(); return; }
-      A.toast('El portapapeles no tiene una imagen.');
+      A.toast('El portapapeles está vacío.');
     } catch (err) {
       A.toast('No se pudo leer el portapapeles (permiso denegado o vacío).', 4000);
     }
@@ -903,10 +941,117 @@
   }
   function hideImgMenu() { const m = $('#img-menu'); if (m) m.classList.add('hidden'); }
 
+  /* ================= texto ================= */
+  const TXT_SIZES = { s: 12, m: 16, l: 24, xl: 36 };
+  function txtSt() { if (!S().text) S().text = { color: '#111827', size: 'm' }; return S().text; }
+  function openLink(url) {
+    if (!/^https?:\/\//i.test(url)) return;
+    const w = window.open(url, '_blank', 'noopener');
+    if (!w) A.toast('El navegador bloqueó la ventana. Mantén pulsado el enlace e inténtalo de nuevo.', 3500);
+  }
+  function visRect(v) {
+    const pg = v.page, vr = $('#viewport').getBoundingClientRect(), pr = v.el.getBoundingClientRect();
+    const vis = {
+      x1: Math.max(0, (vr.left - pr.left) / E.zoom), y1: Math.max(0, (vr.top - pr.top) / E.zoom),
+      x2: Math.min(pg.w, (vr.right - pr.left) / E.zoom), y2: Math.min(pg.h, (vr.bottom - pr.top) / E.zoom),
+    };
+    if (vis.x2 - vis.x1 < 40 || vis.y2 - vis.y1 < 40) return { x1: 0, y1: 0, x2: pg.w, y2: pg.h };
+    return vis;
+  }
+  function insertText(text) {
+    text = String(text).replace(/\r\n?/g, '\n').replace(/\t/g, '    ').replace(/\s+$/, '');
+    if (!text.trim() || !E.doc) return;
+    const v = E.views[E.cur] || E.views[0];
+    if (!v) return;
+    if (E.txt) closeTextEditor(true);
+    const pg = v.page, vis = visRect(v), st = txtSt(), size = TXT_SIZES[st.size] || 16;
+    const wrap = Math.max(size * 6, Math.min(pg.w - 36, (vis.x2 - vis.x1) * 0.9));
+    let o = A.ink.fitText({ id: A.uid(), type: 'text', x1: 0, y1: 0, x2: 0, y2: 0, text, size, color: st.color, wrap });
+    const w = o.x2 - o.x1, h = o.y2 - o.y1;
+    const x1 = Math.max(12, Math.min(pg.w - w - 12, (vis.x1 + vis.x2) / 2 - w / 2));
+    const y1 = Math.max(10, Math.min(pg.h - h - 10, (vis.y1 + vis.y2) / 2 - h / 2));
+    o = A.ink.fitText({ ...o, x1, y1, x2: x1, y2: y1 });
+    if (S().tool !== 'select') setTool('select');
+    setAnn(pg.id, annOf(pg.id).concat([o]));
+    setSel(pg.id, new Set([o.id]));
+  }
+  async function pasteTextFromClipboard() {
+    try {
+      const t = navigator.clipboard && navigator.clipboard.readText ? await navigator.clipboard.readText() : '';
+      if (t && t.trim()) insertText(t); else A.toast('El portapapeles no tiene texto.');
+    } catch (e) { A.toast('No se pudo leer el portapapeles (permiso denegado).', 3500); }
+  }
+  function textTap(v, x, y) {
+    if (E.txt) { closeTextEditor(true); return; } // el primer toque fuera termina el texto
+    const hit = annOf(v.page.id).slice().reverse().find((o) => o.type === 'text' && A.ink.hit(o, x, y, 4 / E.zoom));
+    if (hit) { openTextEditor(v, hit); return; }
+    const st = txtSt(), size = TXT_SIZES[st.size] || 16;
+    const x1 = Math.max(4, Math.min(x, v.page.w - size * 3)), y1 = Math.max(2, Math.min(y - size * 0.7, v.page.h - size * 1.4));
+    openTextEditor(v, { id: A.uid(), type: 'text', x1, y1, x2: x1, y2: y1, text: '', size, color: st.color, wrap: Math.max(size * 4, v.page.w - x1 - 18) });
+  }
+  function editSelText() {
+    const o = selObjs()[0];
+    if (!o || o.type !== 'text') return;
+    const v = E.byId.get(E.sel.pageId);
+    clearSel();
+    openTextEditor(v, o);
+  }
+  function openTextEditor(v, o) {
+    if (E.txt) closeTextEditor(true);
+    hideSelMenu && hideSelMenu();
+    const ta = document.createElement('textarea');
+    ta.className = 'txt-edit'; ta.value = o.text || ''; ta.spellcheck = true;
+    ta.setAttribute('autocapitalize', 'sentences');
+    E.txt = { v, o: { ...o }, ta };
+    v.el.appendChild(ta);
+    layoutTextEditor();
+    ta.addEventListener('input', layoutTextEditor);
+    ta.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) { e.preventDefault(); closeTextEditor(true); }
+    });
+    ta.addEventListener('blur', () => setTimeout(() => { if (E.txt && E.txt.ta === ta && document.activeElement !== ta) closeTextEditor(true); }, 150));
+    drawInk(v);
+    ta.focus({ preventScroll: true });
+    try { ta.setSelectionRange(ta.value.length, ta.value.length); } catch (e) { /* nada */ }
+    // en tabletas el teclado solo aparece si el foco llega al soltar el lápiz o el dedo
+    const f = () => { window.removeEventListener('pointerup', f, true); if (E.txt && E.txt.ta === ta) ta.focus({ preventScroll: true }); };
+    window.addEventListener('pointerup', f, true);
+  }
+  function layoutTextEditor() {
+    const t = E.txt;
+    if (!t) return;
+    const z = E.zoom, o = t.o, ta = t.ta;
+    const lay = A.ink.textLayout({ ...o, text: ta.value || ' ' });
+    const w = Math.min(o.wrap || 1e9, Math.max(lay.w + o.size * 0.8, o.size * 3));
+    Object.assign(ta.style, {
+      left: o.x1 * z + 'px', top: o.y1 * z + 'px', width: w * z + 'px',
+      fontSize: o.size * z + 'px', fontFamily: A.ink.TEXT_FONT, lineHeight: String(A.ink.TEXT_LH), color: o.color,
+    });
+    ta.style.height = 'auto';
+    ta.style.height = Math.max(ta.scrollHeight, o.size * A.ink.TEXT_LH * z) + 'px';
+  }
+  function closeTextEditor(commit) {
+    const t = E.txt;
+    if (!t) return;
+    E.txt = null;
+    const text = t.ta.value.replace(/\s+$/, '');
+    t.ta.remove();
+    const pid = t.v.page.id, list = annOf(pid), idx = list.findIndex((x) => x.id === t.o.id);
+    if (commit && text.trim()) {
+      const o = A.ink.fitText({ ...t.o, text });
+      if (idx < 0) setAnn(pid, list.concat([o]));
+      else if (JSON.stringify(list[idx]) !== JSON.stringify(o)) setAnn(pid, list.map((x) => (x.id === o.id ? o : x)));
+      else drawInk(t.v);
+    } else if (commit && idx >= 0) setAnn(pid, list.filter((x) => x.id !== t.o.id)); // texto vaciado: se borra
+    else drawInk(t.v);
+  }
+  A.closeTextEditor = closeTextEditor;
+
   function recolorSel(color) {
     if (!E.sel) return;
     const pid = E.sel.pageId, ids = E.sel.ids;
-    setAnn(pid, annOf(pid).map((o) => (!ids.has(o.id) || o.type === 'image' ? o : o.type === 'stroke' ? { ...o, color } : o.stroke === 'none' && A.ink.hasFill(o) ? { ...o, fill: color } : { ...o, stroke: color })));
+    setAnn(pid, annOf(pid).map((o) => (!ids.has(o.id) || o.type === 'image' ? o : o.type === 'stroke' || o.type === 'text' ? { ...o, color } : o.stroke === 'none' && A.ink.hasFill(o) ? { ...o, fill: color } : { ...o, stroke: color })));
     refreshSelBox();
   }
   function showColorPop(anchorEl) {
@@ -923,6 +1068,7 @@
   /* ================= herramientas y panel ================= */
   function setTool(t, silent) {
     if (E.ptr) cancelPointer();
+    if (E.txt && t !== 'text') closeTextEditor(true);
     if (t !== 'select') clearSel();
     S().tool = t; A.saveSettings();
     $$('#toolbar .tool[data-tool]').forEach((b) => b.classList.toggle('active', b.dataset.tool === t));
@@ -1038,6 +1184,7 @@
     if (st.tool === 'select') {
       const has = !!E.sel;
       h = `<h3>Seleccionar</h3>${seg('select.mode', st.select.mode, [['rect', 'Rectángulo'], ['lasso', 'Lazo']])}
+        <label class="toggle-row"><span>Incluir objetos parcialmente seleccionados</span><input type="checkbox" class="toggle" data-chk="select.partial" ${st.select.partial !== false ? 'checked' : ''}></label>
         <div class="hint">Rodea lo que quieras. Luego arrástralo para moverlo, tira de las esquinas para cambiar su tamaño (con Mayús, sin mantener la proporción) o de los lados para estirarlo. El círculo de abajo lo gira (con Mayús, de 15° en 15°). Un toque sobre un trazo lo selecciona.</div>
         <div class="label">Con la selección</div>
         <div class="shape-grid" style="grid-template-columns:1fr 1fr">
@@ -1048,6 +1195,13 @@
           <button class="btn full" data-act="paste" ${E.clip ? '' : 'disabled'}>Pegar</button>
           <button class="btn full danger" data-act="del" ${has ? '' : 'disabled'}>Eliminar</button>
         </div>`;
+    } else if (st.tool === 'text') {
+      const ts = txtSt();
+      const sizes = [['s', 'Pequeño', 12], ['m', 'Mediano', 16], ['l', 'Grande', 24], ['xl', 'Muy grande', 36]];
+      h = `<h3>Texto</h3><div class="label">Color</div><div class="swatches">${sw(palOf('pen'), ts.color, 'text.color')}${customSw('text.color', ts.color, palOf('pen'))}</div>
+        <div class="label">Tamaño</div><div class="opts opts4">${sizes.map(([k, n, px]) => `<button class="opt${ts.size === k ? ' on' : ''}" data-set="text.size" data-val="${k}" title="${n} (${px} pt)" aria-label="${n}"><span style="font-size:${Math.round(11 + px / 3)}px;font-weight:600">A</span></button>`).join('')}</div>
+        <button class="btn full" data-act="paste-text" style="margin-top:14px">Pegar texto del portapapeles</button>
+        <div class="hint">Toca la hoja donde quieras escribir; toca fuera para terminar. Toca un texto para corregirlo. Ctrl+V pega texto o imágenes. Los enlaces (https://… o www.…) se abren tocándolos con Seleccionar.</div>`;
     } else if (st.tool === 'pen') {
       h = `<h3>Lápiz</h3><div class="label">Color</div><div class="swatches">${sw(palOf('pen'), st.pen.color, 'pen.color')}${customSw('pen.color', st.pen.color, palOf('pen'))}</div>${palHint('pen')}
         <div class="label">Grosor</div>${widths('pen.w', st.pen.w, { s: 2, m: 4, l: 7 })}
@@ -1122,6 +1276,14 @@
         if (b.dataset.set === 'shape.fill' && val === 'none' && sh.stroke === 'none') sh.stroke = sh.lastStroke || '#1F2937';
       }
       setPath(b.dataset.set, val);
+      if (E.txt && (b.dataset.set === 'text.color' || b.dataset.set === 'text.size')) {
+        // cambia el texto que se está escribiendo
+        const t = E.txt, ns = TXT_SIZES[txtSt().size] || 16;
+        if (b.dataset.set === 'text.size' && t.o.size !== ns) { t.o.wrap = t.o.wrap ? t.o.wrap * (ns / t.o.size) : 0; t.o.size = ns; }
+        t.o.color = txtSt().color;
+        layoutTextEditor(); renderPanel(); t.ta.focus({ preventScroll: true });
+        return;
+      }
       if (b.dataset.set === 'finger') updateTouchMode();
       if (b.dataset.set === 'select.mode') clearSel();
       renderPanel();
@@ -1134,6 +1296,8 @@
     else if (act === 'copy') copySel();
     else if (act === 'cut') cutSel();
     else if (act === 'paste') paste();
+    else if (act === 'paste-text') pasteTextFromClipboard();
+    else if (act === 'edit') editSelText();
     else if (act === 'del') deleteSel();
     else if (act === 'clearpage') clearPage();
     else if (act === 'palreset') { palReset(b.dataset.pal); renderPanel(); }
@@ -1488,6 +1652,7 @@
       case 'tool.hl': setTool('hl'); break;
       case 'tool.eraser': setTool('eraser'); break;
       case 'tool.shapes': setTool('shapes'); break;
+      case 'tool.text': setTool('text'); break;
       case 'eraser.mode': S().eraser.mode = S().eraser.mode === 'zone' ? 'stroke' : 'zone'; A.saveSettings(); setTool('eraser'); A.toast(S().eraser.mode === 'zone' ? 'Borrador por zona' : 'Borrador de trazo completo', 1400); break;
       case 'select.mode': S().select.mode = S().select.mode === 'lasso' ? 'rect' : 'lasso'; A.saveSettings(); setTool('select'); A.toast(S().select.mode === 'lasso' ? 'Selección con lazo' : 'Selección rectangular', 1400); break;
       case 'panel': togglePanel(); break;
@@ -1679,11 +1844,34 @@
       imgRedraw = requestAnimationFrame(() => { imgRedraw = 0; for (const v of E.views) if (v.rendered) drawInk(v); if (E.sel) drawSelOverlay(); });
     };
     $('#panel').addEventListener('click', onPanelClick);
+    $('#panel').addEventListener('change', (e) => {
+      const c = e.target.closest('[data-chk]'); if (!c) return;
+      setPath(c.dataset.chk, c.checked);
+    });
+    // al elegir color o tamaño mientras se escribe, no se pierde el foco del texto
+    $('#panel').addEventListener('mousedown', (e) => { if (E.txt && e.target.closest('[data-set^="text."]')) e.preventDefault(); });
+    $('#pages').addEventListener('dblclick', (e) => {
+      if (S().tool !== 'select') return;
+      const pageEl = e.target.closest('.page'); if (!pageEl) return;
+      const v = pageEl._v, [x, y] = local(v, e);
+      const o = annOf(v.page.id).slice().reverse().find((q) => q.type === 'text' && A.ink.hit(q, x, y, 4 / E.zoom));
+      if (o) { clearSel(); openTextEditor(v, o); }
+    });
+    // con el dedo (si el dedo no escribe), un toque simple también crea texto
+    $('#pages').addEventListener('click', (e) => {
+      if (S().tool !== 'text' || e.pointerType !== 'touch' || fingerDraws()) return;
+      if (e.target.closest('.txt-edit')) return;
+      const pageEl = e.target.closest('.page'); if (!pageEl) return;
+      const v = pageEl._v, [x, y] = local(v, e);
+      textTap(v, x, y);
+    });
+    if (document.fonts && document.fonts.load) document.fonts.load('16px "SN Sans"').then(() => { A.ink.clearTextCache(); if (A.ink.onImageLoad) A.ink.onImageLoad(); }).catch(() => {});
     $('#panel').addEventListener('change', onPanelChange);
     $('#selmenu').addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b) return;
       const a = b.dataset.act;
-      if (a === 'dup') dupSel(); else if (a === 'del') deleteSel(); else if (a === 'copy') copySel(); else if (a === 'cut') cutSel(); else if (a === 'color') showColorPop(b);
+      if (a === 'edit') editSelText(); else if (a === 'link') { const u = selObjs().flatMap((o) => A.ink.links(o)); if (u.length) openLink(u[0]); }
+      else if (a === 'dup') dupSel(); else if (a === 'del') deleteSel(); else if (a === 'copy') copySel(); else if (a === 'cut') cutSel(); else if (a === 'color') showColorPop(b);
     });
     $('#colorpop').addEventListener('click', (e) => { const b = e.target.closest('[data-c]'); if (b) { recolorSel(b.dataset.c); hideColorPop(); } });
     $('#thumbs').addEventListener('click', (e) => {

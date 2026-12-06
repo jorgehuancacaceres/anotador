@@ -22,7 +22,8 @@
     hl: { color: '#FACC15', w: 'm', straight: true },
     eraser: { mode: 'zone', size: 'm', hlOnly: false },
     shape: { kind: 'rect', stroke: '#DC2626', fill: 'none', w: 'm', dashed: false },
-    select: { mode: 'rect' },
+    select: { mode: 'rect', partial: true },
+    text: { color: '#111827', size: 'm' },
     pressure: true, finger: 'auto', panel: true, thumbs: true, penButton: 'stroke',
     insert: { tpl: 'grid', paper: '#FFFFFF', sp: 'm' },
     customColors: []
@@ -41,7 +42,7 @@
 
   A.ACTIONS = [
     ['tool.select', 'Seleccionar', 'V'], ['tool.pen', 'Lápiz', 'P'], ['tool.hl', 'Resaltador', 'H'],
-    ['tool.eraser', 'Borrador', 'E'], ['tool.shapes', 'Formas', 'S'],
+    ['tool.eraser', 'Borrador', 'E'], ['tool.shapes', 'Formas', 'S'], ['tool.text', 'Texto', 'T'],
     ['eraser.mode', 'Borrador: trazo completo / por zona', 'Shift+E'], ['select.mode', 'Selección: rectángulo / lazo', 'Shift+V'],
     ['panel', 'Mostrar u ocultar el panel', 'Tab'], ['thumbs', 'Mostrar u ocultar las hojas (derecha)', 'M'], ['fullscreen', 'Pantalla completa', 'F'], ['insert', 'Insertar página', 'N'],
     ['undo', 'Deshacer', 'Ctrl+Z'], ['redo', 'Rehacer', 'Ctrl+Y'],
