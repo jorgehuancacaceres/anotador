@@ -71,7 +71,8 @@
     <button class="icon" id="btn-redo" title="Rehacer" aria-label="Rehacer"><svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H9a5 5 0 000 10h3"/></svg></button>
     <div class="zoom">
       <button class="icon" id="btn-zoom-out" title="Alejar" aria-label="Alejar"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
-      <button class="linklike" id="btn-zoom-fit" title="Ajustar al ancho">100%</button>
+      <button class="linklike" id="btn-zoom-fit" title="Ajustar la página actual al ancho">100%</button>
+      <button class="icon small" id="btn-zoom-menu" title="Escribir un zoom" aria-label="Escribir un zoom"><svg viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></svg></button>
       <button class="icon" id="btn-zoom-in" title="Acercar" aria-label="Acercar"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
     </div>
     <span class="muted page-ind" id="page-ind"></span>
@@ -97,6 +98,16 @@
     <aside class="panel" id="panel"></aside>
     <div class="viewport" id="viewport"><div class="pages" id="pages"></div></div>
     <aside class="thumbs" id="thumbs"></aside>
+  </div>
+  <div class="dropmenu floating hidden" id="zoom-menu">
+    <form class="zoom-form" id="zoom-form">
+      <label for="zoom-input">Zoom</label>
+      <input id="zoom-input" type="text" inputmode="numeric" autocomplete="off" aria-label="Porcentaje de zoom">
+      <span>%</span>
+      <button type="submit" class="btn primary">Aplicar</button>
+    </form>
+    <button data-fit="1">Ajustar página al ancho</button>
+    <div class="zoom-presets"><button data-z="50">50%</button><button data-z="75">75%</button><button data-z="100">100%</button><button data-z="150">150%</button><button data-z="200">200%</button><button data-z="300">300%</button></div>
   </div>
   <div class="dropmenu floating hidden" id="img-menu">
     <button data-img="clip"><svg viewBox="0 0 24 24"><rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4V3h6v1"/><path d="M9 11h6M9 15h4"/></svg>Pegar del portapapeles</button>

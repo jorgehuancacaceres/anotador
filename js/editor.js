@@ -268,11 +268,40 @@
     E.zoomTimer = setTimeout(() => { rerenderVisible(); if (S().tool === 'eraser') updateCursor(); }, 120);
     if (E.sel) positionSelMenu();
   }
+  // aplica un zoom y deja la página actual a la vista, centrada horizontalmente
+  function zoomOnCurrent(z) {
+    const cur = E.cur, vp = $('#viewport');
+    setZoom(z);
+    E.cur = cur;
+    const v = E.views[cur];
+    if (!v) return;
+    const vr = vp.getBoundingClientRect(), r = v.el.getBoundingClientRect();
+    vp.scrollTop += r.top - vr.top - 12;
+    vp.scrollLeft += (r.left + r.width / 2) - (vr.left + vr.width / 2);
+    setCurrent(cur);
+  }
   function fitWidth() {
     const vp = $('#viewport');
-    const maxW = Math.max(...E.doc.pages.map((p) => p.w));
-    setZoom((vp.clientWidth - 48) / maxW);
-    vp.scrollTop = 0;
+    const pg = E.doc.pages[E.cur] || E.doc.pages[0];
+    zoomOnCurrent((vp.clientWidth - 48) / pg.w);
+  }
+  function hideZoomMenu() { const m = $('#zoom-menu'); if (m) m.classList.add('hidden'); }
+  function toggleZoomMenu() {
+    const m = $('#zoom-menu');
+    if (!m.classList.contains('hidden')) { hideZoomMenu(); return; }
+    m.classList.remove('hidden');
+    const r = $('.zoom').getBoundingClientRect();
+    m.style.left = Math.max(6, Math.min(innerWidth - m.offsetWidth - 6, r.left)) + 'px';
+    m.style.top = (r.bottom + 6) + 'px';
+    const inp = $('#zoom-input');
+    inp.value = Math.round(E.zoom * 100);
+    inp.focus(); inp.select();
+  }
+  function applyZoomInput() {
+    const n = parseFloat(String($('#zoom-input').value).replace(',', '.').replace('%', ''));
+    if (!isFinite(n) || n <= 0) { A.toast('Escribe un número, por ejemplo 150.', 2500); return; }
+    zoomOnCurrent(n / 100);
+    hideZoomMenu();
   }
 
   /* ================= anotaciones e historial ================= */
@@ -1886,6 +1915,15 @@
     $('#btn-zoom-in').onclick = () => setZoom(E.zoom * 1.2);
     $('#btn-zoom-out').onclick = () => setZoom(E.zoom / 1.2);
     $('#btn-zoom-fit').onclick = fitWidth;
+    $('#btn-zoom-menu').onclick = toggleZoomMenu;
+    $('#zoom-form').addEventListener('submit', (e) => { e.preventDefault(); applyZoomInput(); });
+    $('#zoom-input').addEventListener('input', (e) => { e.target.value = e.target.value.replace(/[^\d.,]/g, ''); });
+    $('#zoom-menu').addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-z], button[data-fit]'); if (!b) return;
+      if (b.dataset.fit) fitWidth(); else zoomOnCurrent(+b.dataset.z / 100);
+      hideZoomMenu();
+    });
+    document.addEventListener('pointerdown', (e) => { if (!e.target.closest('#zoom-menu, #btn-zoom-menu')) hideZoomMenu(); });
     $('#btn-export').onclick = exportDoc;
     $('#btn-thumbs').onclick = toggleThumbs;
     $('#doc-name').onclick = async () => {

@@ -54,6 +54,15 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .doc-title .muted{padding:0 4px}
 .zoom{display:flex;align-items:center}
 .zoom .linklike{min-width:56px;font-size:13px}
+.zoom .icon.small{width:24px;padding:0;margin-left:-4px}
+.zoom .icon.small svg{width:16px;height:16px}
+#zoom-menu{min-width:230px}
+.zoom-form{display:flex;align-items:center;gap:6px;padding:6px 8px 8px}
+.zoom-form label{font-size:13px;color:var(--muted)}
+.zoom-form input{width:64px;height:38px;border:1px solid var(--line);border-radius:8px;padding:0 8px;font:inherit;font-size:15px;text-align:center;background:#fff}
+.zoom-form .btn{height:38px;padding:0 12px;margin-left:auto}
+.zoom-presets{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:4px 2px 2px}
+.zoom-presets button{justify-content:center;padding:9px 4px}
 .page-ind{font-size:13px;padding:0 6px;white-space:nowrap}
 
 /* ---------- biblioteca ---------- */
