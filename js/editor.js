@@ -239,6 +239,7 @@
 
   function liveCtx(v) {
     const c = v.live.getContext('2d');
+    c.setLineDash([]); // la selección deja guiones activados en este lienzo
     c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, v.live.width, v.live.height);
     c.setTransform(v.scale, 0, 0, v.scale, 0, 0);
     return c;
