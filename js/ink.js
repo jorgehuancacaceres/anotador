@@ -465,7 +465,7 @@
       ctx.beginPath(); ctx.arc(a[0], a[1], (o.width * (a[2] || 1)) / 2, 0, Math.PI * 2); ctx.fill();
       ctx.beginPath(); ctx.arc(b[0], b[1], (o.width * (b[2] || 1)) / 2, 0, Math.PI * 2); ctx.fill();
     } else {
-      ctx.strokeStyle = o.color; ctx.lineWidth = o.width; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.strokeStyle = o.color; ctx.lineWidth = o.width; ctx.lineCap = o.cap || 'round'; ctx.lineJoin = 'round';
       ctx.beginPath(); smoothPath(ctx, pts); ctx.stroke();
     }
     ctx.restore();

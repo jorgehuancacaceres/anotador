@@ -24,7 +24,8 @@
   const palEdited = (kind) => palOf(kind).some(([c], i) => c !== (kind === 'hl' ? HLS : INK)[i][0]);
   const penBtnSeen = () => { try { return localStorage.getItem('anotador.penBtn') === '1'; } catch (e) { return false; } };
   const FILLS = [['none', 'Sin relleno'], ['#FFFFFF', 'Blanco'], ['#FEF3C7', 'Amarillo claro'], ['#DBEAFE', 'Azul claro'], ['#DCFCE7', 'Verde claro'], ['#FCE7F3', 'Rosado claro'], ['#E5E7EB', 'Gris claro']];
-  const W_PEN = { s: 1.2, m: 2.2, l: 3.8 }, W_HL = { s: 8, m: 13, l: 20 }, W_SHAPE = { s: 1.2, m: 2, l: 3.2 }, R_ERASE = { s: 5, m: 11, l: 20 };
+  const W_LIM = { 'pen.w': [0.4, 10, 0.1, 0.2], 'hl.w': [2, 40, 0.5, 1] }; // mínimo, máximo, paso de la barra, paso de − y +
+  const W_SHAPE = { s: 1.2, m: 2, l: 3.2 }, R_ERASE = { s: 5, m: 11, l: 20 };
 
   const E = (A.E = {
     doc: null, pdf: null, bytes: null, zoom: 1, views: [], byId: new Map(),
@@ -430,7 +431,7 @@
   function startStroke(e, x, y) {
     const st = S();
     const isHl = E.ptr.tool === 'hl';
-    E.ptr.stroke = { id: A.uid(), type: 'stroke', tool: isHl ? 'hl' : 'pen', color: isHl ? st.hl.color : st.pen.color, width: isHl ? W_HL[st.hl.w] : W_PEN[st.pen.w], pts: [] };
+    E.ptr.stroke = { id: A.uid(), type: 'stroke', tool: isHl ? 'hl' : 'pen', color: isHl ? st.hl.color : st.pen.color, width: isHl ? st.hl.w : st.pen.w, pts: [] };
     E.ptr.v.live.classList.toggle('hl', isHl);
     addPoint(e);
     drawLiveStroke();
@@ -460,7 +461,9 @@
     p.v.live.classList.remove('hl');
     if (cancelled || !p.stroke.pts.length) return;
     let s = p.stroke;
-    if (s.tool === 'hl' && S().hl.straight && s.pts.length > 2) {
+    const fitted = s.tool === 'hl' && S().hl.fit ? fitToText(p.v, s) : null;
+    if (fitted) s = fitted;
+    else if (s.tool === 'hl' && S().hl.straight && s.pts.length > 2) {
       const a = s.pts[0], b = s.pts[s.pts.length - 1];
       const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
       let dev = 0;
@@ -470,12 +473,84 @@
     setAnn(p.v.page.id, annOf(p.v.page.id).concat([s]));
   }
 
+  /* ----- resaltador ajustado al renglón -----
+     Se miran los píxeles de la página (sirve igual para texto real y para capturas o escaneos):
+     se busca la franja de filas con tinta que hay bajo el trazo. */
+  function fitToText(v, s) {
+    const xs = s.pts.map((q) => q[0]), ys = s.pts.map((q) => q[1]).sort((a, b) => a - b);
+    const x1 = Math.max(0, Math.min(...xs)), x2 = Math.min(v.page.w, Math.max(...xs)), len = x2 - x1;
+    if (len < 6 || ys[ys.length - 1] - ys[0] > Math.max(12, len * 0.2)) return null; // no es una pasada horizontal
+    const band = textBand(v, x1, x2, ys[ys.length >> 1]);
+    if (!band) return null;
+    const h = band[1] - band[0], k = { mid: 0.5, most: 0.72, full: 1.16 }[S().hl.fitMode] || 1.16;
+    const y = Math.round(((band[0] + band[1]) / 2) * 100) / 100;
+    const back = s.pts[0][0] > s.pts[s.pts.length - 1][0];
+    return { ...s, width: Math.round(h * k * 100) / 100, cap: 'butt', pts: back ? [[x2, y, 1], [x1, y, 1]] : [[x1, y, 1], [x2, y, 1]] };
+  }
+  function textBand(v, x1, x2, yc) {
+    if (!v.rendered) return null;
+    const Q = 3, EXT = 90, WIN = 55; // píxeles por punto, margen lateral y altura que se miran
+    const X1 = Math.max(0, x1 - EXT), X2 = Math.min(v.page.w, x2 + EXT), Y1 = Math.max(0, yc - WIN), Y2 = Math.min(v.page.h, yc + WIN);
+    const W = Math.round((X2 - X1) * Q), H = Math.round((Y2 - Y1) * Q);
+    if (W < 4 || H < 12) return null;
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const c = cv.getContext('2d', { willReadFrequently: true });
+    c.fillStyle = '#fff'; c.fillRect(0, 0, W, H);
+    const z = v.scale;
+    for (const src of v.page.kind === 'pdf' ? [v.base, v.img] : [v.img]) c.drawImage(src, X1 * z, Y1 * z, (X2 - X1) * z, (Y2 - Y1) * z, 0, 0, W, H);
+    c.setTransform(Q, 0, 0, Q, -X1 * Q, -Y1 * Q);
+    for (const o of annOf(v.page.id)) if (o.type === 'text') A.ink.draw(c, o);
+    const d = c.getImageData(0, 0, W, H).data;
+    const lum = new Uint8Array(W * H);
+    for (let i = 0; i < lum.length; i++) lum[i] = (d[i * 4] * 3 + d[i * 4 + 1] * 6 + d[i * 4 + 2]) / 10;
+    const a0 = Math.max(0, Math.round((x1 - X1) * Q)), a1 = Math.min(W, Math.round((x2 - X1) * Q));
+    // fondo: el tono más repetido bajo el trazo
+    const cy = Math.round((yc - Y1) * Q), hist = new Uint32Array(16);
+    for (let y = Math.max(0, cy - 30); y < Math.min(H, cy + 30); y++) for (let x = a0; x < a1; x++) hist[lum[y * W + x] >> 4]++;
+    const bg = hist.indexOf(Math.max(...hist)) * 16 + 8;
+    const prof = (xa, xb) => { const r = new Float32Array(H); for (let y = 0; y < H; y++) { let n = 0; for (let x = xa; x < xb; x++) if (Math.abs(lum[y * W + x] - bg) > 60) n++; r[y] = n / (xb - xa); } return r; };
+    const core = findBand(prof(a0, a1), cy, Q);
+    if (!core) return null;
+    // con las palabras vecinas la altura sale igual en todo el renglón («casa» no tiene letras altas)
+    const wide = findBand(prof(0, W), (core[0] + core[1]) >> 1, Q);
+    const b = wide && wide[0] <= core[0] + Q && wide[1] >= core[1] - Q && wide[1] - wide[0] <= (core[1] - core[0]) * 1.8 ? wide : core;
+    return [Y1 + b[0] / Q, Y1 + (b[1] + 1) / Q];
+  }
+  function findBand(r, c, Q) {
+    const H = r.length;
+    for (const t of [0.003, 0.015, 0.04, 0.09]) {
+      let m = -1;
+      for (let k = 0; k <= 8 * Q && m < 0; k++) { if (r[c - k] > t) m = c - k; else if (r[c + k] > t) m = c + k; }
+      if (m < 0) return null;
+      let a = m, b = m;
+      while (a > 0 && r[a - 1] > t) a--;
+      while (b < H - 1 && r[b + 1] > t) b++;
+      // dos renglones que se tocan: se separan por el valle entre ellos
+      for (let again = true; again;) {
+        again = false;
+        let peak = 0; for (let y = a; y <= b; y++) peak = Math.max(peak, r[y]);
+        let up = 0, best = -1;
+        const down = new Float32Array(b - a + 2);
+        for (let y = b; y >= a; y--) down[y - a] = Math.max(down[y - a + 1], r[y]);
+        for (let y = a; y <= b; y++) {
+          up = Math.max(up, r[y]);
+          if (r[y] < peak * 0.14 && up > peak * 0.45 && down[y - a] > peak * 0.45 && (best < 0 || r[y] < r[best])) best = y;
+        }
+        if (best >= 0) { if (m <= best) b = best - 1; else a = best + 1; again = b > a; }
+      }
+      const h = (b - a + 1) / Q;
+      if (a > 0 && b < H - 1 && h <= 46) return h >= 3.5 ? [a, b] : null;
+    }
+    return null;
+  }
+
   /* ----- borrador ----- */
   function eraseRadius(mode) { return (mode || (E.ptr && E.ptr.eraseMode) || S().eraser.mode) === 'zone' ? R_ERASE[S().eraser.size] : 4 / E.zoom + 2; }
   function startErase(x, y) {
     E.ptr.before = annOf(E.ptr.v.page.id);
     E.ptr.changed = false;
     E.ptr.last = [x, y];
+    $('#pages').style.setProperty('--tool-cursor', circleByCss() ? circleCursor(eraseRadius() * E.zoom, E.ptr.eraseMode !== 'zone') : 'none');
     eraseAt(x, y, true);
     drawEraserCursor(E.ptr.v, x, y);
   }
@@ -506,14 +581,25 @@
   function endErase() {
     const p = E.ptr;
     liveCtx(p.v);
+    updateCursor();
     if (p.changed) setAnn(p.v.page.id, annOf(p.v.page.id), true, p.before);
   }
   function drawEraserCursor(v, x, y) {
     if (!v.rendered) return;
-    if (E.ptr && E.ptr.eraseMode !== 'zone') { liveCtx(v); return; }
-    const c = liveCtx(v);
-    c.lineWidth = 1 / E.zoom; c.strokeStyle = '#6B7280'; c.fillStyle = 'rgba(255,255,255,.35)';
-    c.beginPath(); c.arc(x, y, eraseRadius(), 0, Math.PI * 2); c.fill(); c.stroke();
+    const c = liveCtx(v), pressed = E.ptr && E.ptr.tool === 'eraser';
+    const whole = (pressed ? E.ptr.eraseMode : S().eraser.mode) !== 'zone';
+    if ((whole && !pressed) || (pressed && circleByCss())) return;
+    // el círculo mide exactamente lo que alcanza a borrar
+    c.beginPath(); c.arc(x, y, eraseRadius(), 0, Math.PI * 2);
+    c.fillStyle = whole ? 'rgba(220,38,38,.12)' : 'rgba(255,255,255,.35)'; c.fill();
+    if (whole) { c.lineWidth = 4 / E.zoom; c.strokeStyle = '#fff'; c.stroke(); }
+    c.lineWidth = (whole ? 2 : 1) / E.zoom; c.strokeStyle = whole ? '#DC2626' : '#6B7280'; c.stroke();
+  }
+  // Con el ratón el círculo es el propio puntero; con lápiz o dedo (o si es muy grande) se dibuja en la hoja.
+  function circleByCss() { return E.ptr.type === 'mouse' && eraseRadius() * E.zoom <= 60; }
+  function circleCursor(r, whole) {
+    const n = Math.ceil(r * 2 + 6), c = n / 2;
+    return svgCursor(`<circle cx="${c}" cy="${c}" r="${r}" fill="${whole ? 'rgba(220,38,38,.12)' : 'rgba(255,255,255,.35)'}" stroke="#fff" stroke-width="${whole ? 4 : 3}"/><circle cx="${c}" cy="${c}" r="${r}" fill="none" stroke="${whole ? '#DC2626' : '#374151'}" stroke-width="${whole ? 2 : 1.2}"/>${whole ? '' : `<circle cx="${c}" cy="${c}" r="1.2" fill="#374151"/>`}`, n, n, Math.round(c), Math.round(c), 'cell', true);
   }
   let hoverV = null, hoverEl = null;
   function hoverCursor(e) {
@@ -557,25 +643,25 @@
   const ROT_ARC = 'M6 13 A7 7 0 1 1 13 20 M3 10 L6 13.5 L9.5 10.5 M16 17 L13 20 L16.5 23';
   const ROT_CURSOR = 'url("data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 26 26"><path d="' + ROT_ARC + '" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/><path d="' + ROT_ARC + '" fill="none" stroke="#111827" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>') + '") 14 14, grab';
   const LINE = 'stroke="#1F2937" stroke-width="1.3" stroke-linejoin="round"';
+  // Lápiz y resaltador apuntan arriba a la izquierda, como la mano derecha en una pizarra (el dibujo se voltea en vertical).
   function toolCursor() {
     const st = S();
     const t = st.tool;
     if (t === 'pen') {
       const body = 'M6 20 L21 5 L27 11 L12 26 Z', tip = 'M2.5 29.5 L6 20 L12 26 Z';
-      return svgCursor(`<path d="${body} M2.5 29.5 L6 20 L12 26 Z" ${OUT}/><path d="${body}" fill="#fff" ${LINE}/><path d="M21 5 L24 2 L30 8 L27 11 Z" fill="#9CA3AF" ${LINE}/><path d="${tip}" fill="#F5D7A8" ${LINE}/><path d="M2.5 29.5 L4.2 24.8 L7.2 27.8 Z" fill="${st.pen.color}"/>`, 32, 32, 3, 29, 'crosshair');
+      return svgCursor(`<g transform="matrix(1 0 0 -1 0 32)"><path d="${body} M2.5 29.5 L6 20 L12 26 Z" ${OUT}/><path d="${body}" fill="#fff" ${LINE}/><path d="M21 5 L24 2 L30 8 L27 11 Z" fill="#9CA3AF" ${LINE}/><path d="${tip}" fill="#F5D7A8" ${LINE}/><path d="M2.5 29.5 L4.2 24.8 L7.2 27.8 Z" fill="${st.pen.color}"/></g>`, 32, 32, 3, 3, 'crosshair');
     }
     if (t === 'hl') {
       const body = 'M9 17 L22 4 L30 12 L17 25 Z';
-      return svgCursor(`<path d="${body} M3 29 L5 21 L13 29 Z" ${OUT}/><path d="${body}" fill="#fff" ${LINE}/><path d="M9 17 L17 25 L13 29 L5 21 Z" fill="#E5E7EB" ${LINE}/><path d="M3 29 L5 21 L13 29 Z" fill="${st.hl.color}" ${LINE}/>`, 32, 32, 4, 28, 'crosshair');
+      return svgCursor(`<g transform="matrix(1 0 0 -1 0 32)"><path d="${body} M3 29 L5 21 L13 29 Z" ${OUT}/><path d="${body}" fill="#fff" ${LINE}/><path d="M9 17 L17 25 L13 29 L5 21 Z" fill="#E5E7EB" ${LINE}/><path d="M3 29 L5 21 L13 29 Z" fill="${st.hl.color}" ${LINE}/></g>`, 32, 32, 4, 4, 'crosshair');
     }
     if (t === 'eraser') {
       if (st.eraser.mode === 'zone') {
         const r = Math.max(4, Math.min(60, R_ERASE[st.eraser.size] * E.zoom));
-        const n = Math.ceil(r * 2 + 6), c = n / 2;
-        return svgCursor(`<circle cx="${c}" cy="${c}" r="${r}" fill="rgba(255,255,255,.35)" stroke="#fff" stroke-width="3"/><circle cx="${c}" cy="${c}" r="${r}" fill="none" stroke="#374151" stroke-width="1.2"/><circle cx="${c}" cy="${c}" r="1.2" fill="#374151"/>`, n, n, Math.round(c), Math.round(c), 'cell', true);
+        return circleCursor(r, false);
       }
-      const body = 'M3 21 L17 7 L27 17 L13 31 Z';
-      return svgCursor(`<path d="${body}" ${OUT}/><path d="M10 14 L17 7 L27 17 L20 24 Z" fill="#F9A8D4" ${LINE}/><path d="M3 21 L10 14 L20 24 L13 31 Z" fill="#fff" ${LINE}/>`, 32, 32, 6, 27, 'cell');
+      // el punto rojo marca el lugar exacto que se borrará
+      return svgCursor(`<path d="M4 14 L14 4 L30 20 L20 30 Z" ${OUT}/><path d="M4 14 L14 4 L21 11 L11 21 Z" fill="#F9A8D4" ${LINE}/><path d="M11 21 L21 11 L30 20 L20 30 Z" fill="#fff" ${LINE}/><circle cx="4.5" cy="4.5" r="2.2" fill="#DC2626" stroke="#fff" stroke-width="1.2"/>`, 32, 32, 4.5, 4.5, 'cell');
     }
     if (t === 'shapes') {
       const k = st.shape.kind, col = st.shape.stroke === 'none' ? (st.shape.fill !== 'none' ? st.shape.fill : '#1F2937') : st.shape.stroke;
@@ -1120,6 +1206,25 @@
   function widths(key, cur, sizes, kind) {
     return '<div class="opts">' + ['s', 'm', 'l'].map((k) => `<button class="opt${cur === k ? ' on' : ''}" data-set="${key}" data-val="${k}" aria-label="Grosor ${k === 's' ? 'fino' : k === 'm' ? 'medio' : 'grueso'}"><span class="bar" style="height:${sizes[k]}px;${kind === 'hl' ? 'background:' + S().hl.color : ''}"></span></button>`).join('') + '</div>';
   }
+  /* Barra deslizable de grosor, con − y + y una muestra del trazo a su tamaño real */
+  function slider(key, val, color) {
+    const [min, max, step] = W_LIM[key];
+    return `<div class="wslider" data-w="${key}"><div class="wprev"><i style="background:${color}"></i></div>
+      <div class="wrow"><button data-wstep="-1" aria-label="Más fino">−</button><input type="range" min="${min}" max="${max}" step="${step}" value="${val}" aria-label="Grosor"><button data-wstep="1" aria-label="Más grueso">+</button><output></output></div></div>`;
+  }
+  function paintSlider(el) {
+    const key = el.dataset.w, v = S()[key.split('.')[0]].w, [min, max] = W_LIM[key];
+    const inp = el.querySelector('input');
+    if (+inp.value !== v) inp.value = v;
+    inp.style.setProperty('--p', ((v - min) / (max - min)) * 100 + '%');
+    el.querySelector('output').textContent = v.toFixed(1).replace('.0', '');
+    el.querySelector('i').style.height = Math.max(1, v * (E.doc ? E.zoom : 1)) + 'px';
+  }
+  function setWidth(el, v) {
+    const [min, max] = W_LIM[el.dataset.w];
+    setPath(el.dataset.w, Math.round(Math.max(min, Math.min(max, v)) * 10) / 10);
+    paintSlider(el);
+  }
   function palHint(kind) {
     return `<div class="hint">Toca otra vez el color elegido para cambiarlo.${palEdited(kind) ? ` <button class="linklike small" data-act="palreset" data-pal="${kind}">Restaurar colores</button>` : ''}</div>`;
   }
@@ -1234,14 +1339,17 @@
         <div class="hint">Toca la hoja donde quieras escribir; toca fuera para terminar. Toca un texto para corregirlo. Ctrl+V pega texto o imágenes. Los enlaces (https://… o www.…) se abren tocándolos con Seleccionar.</div>`;
     } else if (st.tool === 'pen') {
       h = `<h3>Lápiz</h3><div class="label">Color</div><div class="swatches">${sw(palOf('pen'), st.pen.color, 'pen.color')}${customSw('pen.color', st.pen.color, palOf('pen'))}</div>${palHint('pen')}
-        <div class="label">Grosor</div>${widths('pen.w', st.pen.w, { s: 2, m: 4, l: 7 })}
+        <div class="label">Grosor</div>${slider('pen.w', st.pen.w, st.pen.color)}
         ${check('pressure', st.pressure, 'Sensible a la presión del lápiz')}
         <div class="label">Dibujar con el dedo</div>${seg('finger', st.finger, [['auto', 'Automático'], ['on', 'Sí'], ['off', 'No']])}
         <div class="hint">En «Automático», el dedo dibuja hasta que uses un lápiz; desde entonces, el dedo solo desplaza la página (así la palma no deja marcas).</div>`;
     } else if (st.tool === 'hl') {
       h = `<h3>Resaltador</h3><div class="label">Color</div><div class="swatches">${sw(palOf('hl'), st.hl.color, 'hl.color')}${customSw('hl.color', st.hl.color, palOf('hl'))}</div>${palHint('hl')}
-        <div class="label">Grosor</div>${widths('hl.w', st.hl.w, { s: 8, m: 14, l: 20 }, 'hl')}
-        ${check('hl.straight', st.hl.straight, 'Enderezar la línea al soltar')}
+        <div class="label">Grosor</div>${slider('hl.w', st.hl.w, st.hl.color)}
+        <label class="toggle-row"><span>Enderezar líneas</span><input type="checkbox" class="toggle" data-chk="hl.straight" ${st.hl.straight ? 'checked' : ''}></label>
+        <label class="toggle-row"><span>Ajustar el grosor al texto</span><input type="checkbox" class="toggle" data-chk="hl.fit" ${st.hl.fit ? 'checked' : ''}></label>
+        ${st.hl.fit ? `<div class="opts">${[['mid', 'Franja central', 10, 5], ['most', 'Casi toda la letra', 8.5, 8], ['full', 'Letra completa', 4, 16]].map(([k, n, y, ht]) => `<button class="opt${st.hl.fitMode === k ? ' on' : ''}" data-set="hl.fitMode" data-val="${k}" title="${n}" aria-label="${n}"><svg viewBox="0 0 24 24" width="26" height="26"><rect x="4" y="${y}" width="16" height="${ht}" fill="${st.hl.color}" stroke="none"/><path d="M6 8V6h12v2M12 6v12M9.5 18h5" fill="none" stroke="#111827" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`).join('')}</div>
+        <div class="hint">Al soltar, la línea toma la altura del renglón. Si no hay texto debajo, usa el grosor de la barra.</div>` : ''}
         <div class="hint">El resaltador queda por debajo del texto: no lo tapa.</div>`;
     } else if (st.tool === 'eraser') {
       const zone = st.eraser.mode === 'zone';
@@ -1265,6 +1373,7 @@
         <div class="hint">Con Mayús: líneas a 15° y figuras proporcionadas. «Sin borde» se aplica a las figuras con relleno.</div>`;
     }
     p.innerHTML = hide + h;
+    p.querySelectorAll('.wslider').forEach(paintSlider);
     updateCursor();
   }
 
@@ -1279,6 +1388,7 @@
   function onPanelClick(e) {
     const b = e.target.closest('button');
     if (!b) return;
+    if (b.dataset.wstep) { const el = b.closest('.wslider'); setWidth(el, S()[el.dataset.w.split('.')[0]].w + b.dataset.wstep * W_LIM[el.dataset.w][3]); return; }
     if (b.dataset.pick) {
       let x = e.clientX, y = e.clientY;
       if (!x && !y) { const r = b.getBoundingClientRect(); x = r.left + r.width / 2; y = r.bottom; }
@@ -1877,7 +1987,11 @@
     $('#panel').addEventListener('change', (e) => {
       const c = e.target.closest('[data-chk]'); if (!c) return;
       setPath(c.dataset.chk, c.checked);
+      if (c.dataset.chk === 'hl.fit') renderPanel();
+      else c.blur();
     });
+    $('#panel').addEventListener('input', (e) => { const el = e.target.closest('.wslider'); if (el) setWidth(el, +e.target.value); });
+    $('#panel').addEventListener('change', (e) => { if (e.target.closest('.wslider')) e.target.blur(); }); // que los atajos del teclado sigan funcionando
     // al elegir color o tamaño mientras se escribe, no se pierde el foco del texto
     $('#panel').addEventListener('mousedown', (e) => { if (E.txt && e.target.closest('[data-set^="text."]')) e.preventDefault(); });
     $('#pages').addEventListener('dblclick', (e) => {

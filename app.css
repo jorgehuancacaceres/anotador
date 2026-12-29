@@ -31,6 +31,9 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 #lib-status:not(.warn),#save-status:not(.warn){padding:6px;gap:0}
 #lib-status:not(.warn) span,#save-status:not(.warn) span{display:none}
 #lib-status svg,#save-status svg{width:17px;height:17px}
+#lib-status.solo,#save-status.solo{width:36px;height:36px;padding:0;gap:0;justify-content:center}
+#lib-status.solo span,#save-status.solo span{display:none}
+#lib-status.solo svg,#save-status.solo svg{width:20px;height:20px}
 .chip.clickable:hover{filter:brightness(.96)}
 .account.on{width:38px;height:38px;border-radius:50%;border:2px solid #E3E6EB;background:var(--accent);color:#fff;padding:0;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;font-weight:600;font-size:15px;flex:none}
 .account.on img{width:100%;height:100%;object-fit:cover}
@@ -285,4 +288,13 @@ body.grabbing,body.grabbing *{cursor:grabbing !important;user-select:none}
 .toggle::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:left .15s}
 .toggle:checked{background:var(--accent)}
 .toggle:checked::after{left:21px}
+.wslider{display:flex;flex-direction:column;gap:6px}
+.wprev{height:44px;display:flex;align-items:center;justify-content:center;background:#fff;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.wprev i{display:block;width:70%;border-radius:999px;flex:none}
+.wrow{display:flex;align-items:center;gap:6px}
+.wrow button{flex:none;width:34px;height:38px;border:0;border-radius:8px;background:var(--soft);font-size:20px;line-height:1;color:#111827}
+.wrow input{flex:1;min-width:0;height:38px;margin:0;appearance:none;-webkit-appearance:none;background:transparent;cursor:pointer}
+.wrow input::-webkit-slider-runnable-track{height:8px;border-radius:4px;background:linear-gradient(to right,var(--accent) var(--p,50%),#E5E7EB var(--p,50%))}
+.wrow input::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24px;margin-top:-8px;border-radius:50%;background:#fff;border:1px solid var(--line);box-shadow:0 1px 4px rgba(0,0,0,.3)}
+.wrow output{flex:none;min-width:28px;text-align:right;font-size:13px;font-weight:600}
 .opts.opts4{grid-template-columns:repeat(4,1fr)}

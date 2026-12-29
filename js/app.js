@@ -18,8 +18,8 @@
   /* ---------- ajustes ---------- */
   const DEF = {
     tool: 'pen',
-    pen: { color: '#1D4ED8', w: 'm' },
-    hl: { color: '#FACC15', w: 'm', straight: true },
+    pen: { color: '#1D4ED8', w: 2.2 },
+    hl: { color: '#FACC15', w: 13, straight: true, fit: false, fitMode: 'full' },
     eraser: { mode: 'zone', size: 'm', hlOnly: false },
     shape: { kind: 'rect', stroke: '#DC2626', fill: 'none', w: 'm', dashed: false },
     select: { mode: 'rect', partial: true },
@@ -38,6 +38,9 @@
     return out;
   }
   A.S = load('anotador.settings', DEF);
+  // versiones anteriores guardaban el grosor como fino / medio / grueso
+  if (typeof A.S.pen.w !== 'number') A.S.pen.w = { s: 1.2, m: 2.2, l: 3.8 }[A.S.pen.w] || 2.2;
+  if (typeof A.S.hl.w !== 'number') A.S.hl.w = { s: 8, m: 13, l: 20 }[A.S.hl.w] || 13;
   A.saveSettings = function () { try { localStorage.setItem('anotador.settings', JSON.stringify(A.S)); } catch (e) { /* sin almacenamiento */ } };
 
   A.ACTIONS = [

@@ -154,7 +154,7 @@
           page.drawSvgPath(circleSvg(a[0], a[1], (o.width * (a[2] || 1)) / 2), opt({ color }));
           page.drawSvgPath(circleSvg(b[0], b[1], (o.width * (b[2] || 1)) / 2), opt({ color }));
         } else {
-          page.drawSvgPath(A.ink.smoothSvg(o.pts, false), opt({ borderColor: color, borderWidth: o.width, borderLineCap: L.LineCapStyle.Round, blendMode: blend }));
+          page.drawSvgPath(A.ink.smoothSvg(o.pts, false), opt({ borderColor: color, borderWidth: o.width, borderLineCap: o.cap === 'butt' ? L.LineCapStyle.Butt : L.LineCapStyle.Round, blendMode: blend }));
         }
       } else {
         const g = A.ink.shapeGeom(o);

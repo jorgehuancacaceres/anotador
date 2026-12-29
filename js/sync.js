@@ -494,7 +494,7 @@
     const [cls, icon, text, clickable] = info();
     for (const el of [$('#lib-status'), $('#save-status')]) {
       if (!el) continue;
-      el.className = 'chip ' + cls + (clickable ? ' clickable' : '');
+      el.className = 'chip ' + cls + (clickable ? ' clickable' : '') + (Y.state === 'auth' && icon === 'warn' ? ' solo' : '');
       el.innerHTML = '<svg viewBox="0 0 24 24">' + ICON[icon] + '</svg><span>' + text + '</span>';
       el.title = Y.lastError ? text + ' (' + Y.lastError + ')' : text;
       el.setAttribute('aria-label', text); el.setAttribute('role', 'status');
