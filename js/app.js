@@ -19,7 +19,7 @@
   const DEF = {
     tool: 'pen',
     pen: { color: '#1D4ED8', w: 2.2 },
-    hl: { color: '#FACC15', w: 13, straight: true, fit: false, fitMode: 'full' },
+    hl: { color: '#FACC15', w: 13, a: 100, straight: true, fit: false, fitMode: 'full' },
     eraser: { mode: 'zone', size: 'm', hlOnly: false },
     shape: { kind: 'rect', stroke: '#DC2626', fill: 'none', w: 'm', dashed: false },
     select: { mode: 'rect', partial: true },

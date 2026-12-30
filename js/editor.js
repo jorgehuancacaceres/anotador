@@ -24,7 +24,7 @@
   const palEdited = (kind) => palOf(kind).some(([c], i) => c !== (kind === 'hl' ? HLS : INK)[i][0]);
   const penBtnSeen = () => { try { return localStorage.getItem('anotador.penBtn') === '1'; } catch (e) { return false; } };
   const FILLS = [['none', 'Sin relleno'], ['#FFFFFF', 'Blanco'], ['#FEF3C7', 'Amarillo claro'], ['#DBEAFE', 'Azul claro'], ['#DCFCE7', 'Verde claro'], ['#FCE7F3', 'Rosado claro'], ['#E5E7EB', 'Gris claro']];
-  const W_LIM = { 'pen.w': [0.4, 10, 0.1, 0.2], 'hl.w': [2, 40, 0.5, 1] }; // mínimo, máximo, paso de la barra, paso de − y +
+  const W_LIM = { 'pen.w': [0.4, 10, 0.1, 0.2], 'hl.w': [2, 40, 0.5, 1], 'hl.a': [10, 100, 1, 5] }; // mínimo, máximo, paso de la barra, paso de − y +
   const W_SHAPE = { s: 1.2, m: 2, l: 3.2 }, R_ERASE = { s: 5, m: 11, l: 20 };
 
   const E = (A.E = {
@@ -232,10 +232,14 @@
     const s = v.scale;
     const hl = v.hl.getContext('2d'), ink = v.ink.getContext('2d'), im = v.img.getContext('2d');
     for (const [c, el] of [[hl, v.hl], [ink, v.ink], [im, v.img]]) { c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, el.width, el.height); c.setTransform(s, 0, 0, s, 0, 0); }
-    const objs = annOf(v.page.id);
+    let objs = annOf(v.page.id);
     if (E.txt && E.txt.v === v) hideIds = new Set([...(hideIds || []), E.txt.o.id]);
+    if (extra) { // lo que se está moviendo se pinta en su mismo lugar del orden
+      const mv = new Map(extra.map((o) => [o.id, o]));
+      objs = objs.map((o) => { const n = mv.get(o.id); if (n) mv.delete(o.id); return n || o; }).concat([...mv.values()]);
+      if (hideIds) { hideIds = new Set(hideIds); for (const o of extra) hideIds.delete(o.id); }
+    }
     A.ink.renderPage(hl, ink, objs, hideIds, im);
-    if (extra) A.ink.renderPage(hl, ink, extra, null, im);
   }
 
   function liveCtx(v) {
@@ -432,6 +436,7 @@
     const st = S();
     const isHl = E.ptr.tool === 'hl';
     E.ptr.stroke = { id: A.uid(), type: 'stroke', tool: isHl ? 'hl' : 'pen', color: isHl ? st.hl.color : st.pen.color, width: isHl ? st.hl.w : st.pen.w, pts: [] };
+    if (isHl && st.hl.a < 100) E.ptr.stroke.alpha = st.hl.a / 100;
     E.ptr.v.live.classList.toggle('hl', isHl);
     addPoint(e);
     drawLiveStroke();
@@ -1207,17 +1212,19 @@
     return '<div class="opts">' + ['s', 'm', 'l'].map((k) => `<button class="opt${cur === k ? ' on' : ''}" data-set="${key}" data-val="${k}" aria-label="Grosor ${k === 's' ? 'fino' : k === 'm' ? 'medio' : 'grueso'}"><span class="bar" style="height:${sizes[k]}px;${kind === 'hl' ? 'background:' + S().hl.color : ''}"></span></button>`).join('') + '</div>';
   }
   /* Barra deslizable de grosor, con − y + y una muestra del trazo a su tamaño real */
+  const getPath = (key) => key.split('.').reduce((o, k) => o[k], S());
   function slider(key, val, color) {
-    const [min, max, step] = W_LIM[key];
-    return `<div class="wslider" data-w="${key}"><div class="wprev"><i style="background:${color}"></i></div>
-      <div class="wrow"><button data-wstep="-1" aria-label="Más fino">−</button><input type="range" min="${min}" max="${max}" step="${step}" value="${val}" aria-label="Grosor"><button data-wstep="1" aria-label="Más grueso">+</button><output></output></div></div>`;
+    const [min, max, step] = W_LIM[key], op = key === 'hl.a';
+    return `<div class="wslider" data-w="${key}">${op ? '' : `<div class="wprev"><i style="background:${color}"></i></div>`}
+      <div class="wrow"><button data-wstep="-1" aria-label="${op ? 'Menos intenso' : 'Más fino'}">−</button><input type="range" min="${min}" max="${max}" step="${step}" value="${val}" aria-label="${op ? 'Intensidad' : 'Grosor'}"><button data-wstep="1" aria-label="${op ? 'Más intenso' : 'Más grueso'}">+</button><output></output></div></div>`;
   }
   function paintSlider(el) {
-    const key = el.dataset.w, v = S()[key.split('.')[0]].w, [min, max] = W_LIM[key];
+    const key = el.dataset.w, v = getPath(key), [min, max] = W_LIM[key];
     const inp = el.querySelector('input');
     if (+inp.value !== v) inp.value = v;
     inp.style.setProperty('--p', ((v - min) / (max - min)) * 100 + '%');
     el.querySelector('output').textContent = v.toFixed(1).replace('.0', '');
+    if (key === 'hl.a') { el.querySelector('output').textContent = v + '%'; const i = $('#panel .wprev i'); if (i) i.style.opacity = v / 100; return; }
     el.querySelector('i').style.height = Math.max(1, v * (E.doc ? E.zoom : 1)) + 'px';
   }
   function setWidth(el, v) {
@@ -1346,11 +1353,12 @@
     } else if (st.tool === 'hl') {
       h = `<h3>Resaltador</h3><div class="label">Color</div><div class="swatches">${sw(palOf('hl'), st.hl.color, 'hl.color')}${customSw('hl.color', st.hl.color, palOf('hl'))}</div>${palHint('hl')}
         <div class="label">Grosor</div>${slider('hl.w', st.hl.w, st.hl.color)}
+        <div class="label">Intensidad</div>${slider('hl.a', st.hl.a, st.hl.color)}
         <label class="toggle-row"><span>Enderezar líneas</span><input type="checkbox" class="toggle" data-chk="hl.straight" ${st.hl.straight ? 'checked' : ''}></label>
         <label class="toggle-row"><span>Ajustar el grosor al texto</span><input type="checkbox" class="toggle" data-chk="hl.fit" ${st.hl.fit ? 'checked' : ''}></label>
         ${st.hl.fit ? `<div class="opts">${[['mid', 'Franja central', 10, 5], ['most', 'Casi toda la letra', 8.5, 8], ['full', 'Letra completa', 4, 16]].map(([k, n, y, ht]) => `<button class="opt${st.hl.fitMode === k ? ' on' : ''}" data-set="hl.fitMode" data-val="${k}" title="${n}" aria-label="${n}"><svg viewBox="0 0 24 24" width="26" height="26"><rect x="4" y="${y}" width="16" height="${ht}" fill="${st.hl.color}" stroke="none"/><path d="M6 8V6h12v2M12 6v12M9.5 18h5" fill="none" stroke="#111827" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`).join('')}</div>
         <div class="hint">Al soltar, la línea toma la altura del renglón. Si no hay texto debajo, usa el grosor de la barra.</div>` : ''}
-        <div class="hint">El resaltador queda por debajo del texto: no lo tapa.</div>`;
+        <div class="hint">El resaltador no tapa el texto. Si resaltas sobre una forma con relleno, se ve encima de ella.</div>`;
     } else if (st.tool === 'eraser') {
       const zone = st.eraser.mode === 'zone';
       h = `<h3>Borrador</h3>${seg('eraser.mode', st.eraser.mode, [['stroke', 'Trazo completo'], ['zone', 'Por zona']])}
@@ -1388,7 +1396,7 @@
   function onPanelClick(e) {
     const b = e.target.closest('button');
     if (!b) return;
-    if (b.dataset.wstep) { const el = b.closest('.wslider'); setWidth(el, S()[el.dataset.w.split('.')[0]].w + b.dataset.wstep * W_LIM[el.dataset.w][3]); return; }
+    if (b.dataset.wstep) { const el = b.closest('.wslider'); setWidth(el, getPath(el.dataset.w) + b.dataset.wstep * W_LIM[el.dataset.w][3]); return; }
     if (b.dataset.pick) {
       let x = e.clientX, y = e.clientY;
       if (!x && !y) { const r = b.getBoundingClientRect(); x = r.left + r.width / 2; y = r.bottom; }

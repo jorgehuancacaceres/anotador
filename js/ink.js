@@ -454,6 +454,7 @@
     const pts = o.pts;
     if (!pts.length) return;
     ctx.save();
+    if (o.alpha) ctx.globalAlpha *= o.alpha; // intensidad del resaltador
     if (pts.length === 1) {
       ctx.fillStyle = o.color;
       ctx.beginPath(); ctx.arc(pts[0][0], pts[0][1], (o.width * (pts[0][2] || 1)) / 2, 0, Math.PI * 2); ctx.fill();
@@ -535,11 +536,49 @@
   /* Pinta una página: resaltador en hlCtx (se mezcla con «multiplicar»), el resto en inkCtx.
      Las imágenes solo se pintan aquí si se da imgCtx; si no, usar renderImages antes. */
   I.renderPage = function (hlCtx, inkCtx, objs, hideIds, imgCtx) {
-    for (const o of objs) {
-      if (hideIds && hideIds.has(o.id)) continue;
+    for (const [o, under] of I.paintOrder(hideIds ? objs.filter((q) => !hideIds.has(q.id)) : objs)) {
       if (o.type === 'image') { if (imgCtx) I.drawImage(imgCtx, o); continue; }
-      if (o.type === 'stroke' && o.tool === 'hl') { if (hlCtx) I.drawStroke(hlCtx, o); }
-      else if (inkCtx) I.draw(inkCtx, o);
+      if (isHl(o)) {
+        if (hlCtx) I.drawStroke(hlCtx, o);
+        if (inkCtx && under) { // sobre el relleno de las figuras que ya estaban
+          inkCtx.save();
+          inkCtx.beginPath();
+          for (const sh of under) for (const f of I.shapeGeom(sh).fills) {
+            let area = 0;
+            f.poly.forEach((p, i) => { const q = f.poly[(i + 1) % f.poly.length]; area += p[0] * q[1] - q[0] * p[1]; });
+            (area < 0 ? f.poly.slice().reverse() : f.poly).forEach((p, i) => (i ? inkCtx.lineTo(p[0], p[1]) : inkCtx.moveTo(p[0], p[1]))); // mismo sentido: las caras se suman
+            inkCtx.closePath();
+          }
+          inkCtx.clip();
+          inkCtx.globalCompositeOperation = 'multiply';
+          I.drawStroke(inkCtx, o);
+          inkCtx.restore();
+        }
+      } else if (inkCtx) I.draw(inkCtx, o);
     }
+  };
+  const isHl = (o) => o.type === 'stroke' && o.tool === 'hl';
+  /* Orden en que se pinta (pantalla y PDF). El resaltador va debajo de la tinta y del texto, salvo que
+     se haya hecho después de una figura con relleno: entonces va justo encima de ella.
+     Devuelve [objeto, figuras que quedan debajo del resaltador o null]. */
+  I.paintOrder = function (objs) {
+    if (!objs.some(isHl)) return objs.map((o) => [o, null]);
+    const first = [], after = new Map(), filled = [];
+    for (const o of objs) {
+      if (o.type === 'shape' && I.hasFill(o)) { filled.push([o, I.bbox(o)]); continue; }
+      if (!isHl(o) || !o.pts.length) continue;
+      const b = I.bbox(o), m = o.width / 2;
+      const under = filled.filter(([, f]) => b.x1 - m <= f.x2 && b.x2 + m >= f.x1 && b.y1 - m <= f.y2 && b.y2 + m >= f.y1).map((q) => q[0]);
+      if (!under.length) { first.push([o, null]); continue; }
+      const last = under[under.length - 1].id;
+      if (!after.has(last)) after.set(last, []);
+      after.get(last).push([o, under]);
+    }
+    const out = first;
+    for (const o of objs) {
+      if (!isHl(o)) out.push([o, null]);
+      if (after.has(o.id)) out.push(...after.get(o.id));
+    }
+    return out;
   };
 })(window.A = window.A || {});

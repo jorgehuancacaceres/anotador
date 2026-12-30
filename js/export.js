@@ -138,7 +138,7 @@
         }
       }
     }
-    for (const o of objs) {
+    for (const [o] of A.ink.paintOrder(objs)) { // mismo orden que en pantalla
       if (o.type === 'image') continue;
       if (o.type === 'text') { drawTextObj(o); continue; }
       if (o.type === 'stroke') {
@@ -147,14 +147,14 @@
         const blend = o.tool === 'hl' ? L.BlendMode.Multiply : undefined;
         if (o.pts.length === 1) {
           const p = o.pts[0];
-          page.drawSvgPath(circleSvg(p[0], p[1], (o.width * (p[2] || 1)) / 2), opt({ color, blendMode: blend }));
+          page.drawSvgPath(circleSvg(p[0], p[1], (o.width * (p[2] || 1)) / 2), opt({ color, blendMode: blend, opacity: o.alpha || 1 }));
         } else if (A.ink.hasPressure(o)) {
           page.drawSvgPath(A.ink.smoothSvg(A.ink.outline(o), true), opt({ color }));
           const a = o.pts[0], b = o.pts[o.pts.length - 1];
           page.drawSvgPath(circleSvg(a[0], a[1], (o.width * (a[2] || 1)) / 2), opt({ color }));
           page.drawSvgPath(circleSvg(b[0], b[1], (o.width * (b[2] || 1)) / 2), opt({ color }));
         } else {
-          page.drawSvgPath(A.ink.smoothSvg(o.pts, false), opt({ borderColor: color, borderWidth: o.width, borderLineCap: o.cap === 'butt' ? L.LineCapStyle.Butt : L.LineCapStyle.Round, blendMode: blend }));
+          page.drawSvgPath(A.ink.smoothSvg(o.pts, false), opt({ borderColor: color, borderWidth: o.width, borderLineCap: o.cap === 'butt' ? L.LineCapStyle.Butt : L.LineCapStyle.Round, blendMode: blend, borderOpacity: o.alpha || 1 }));
         }
       } else {
         const g = A.ink.shapeGeom(o);
